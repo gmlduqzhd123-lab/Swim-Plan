@@ -176,3 +176,22 @@ test('엑셀 시트명과 워크시트 파일 연결',async()=>{
   assert(strFromU8(zip['xl/worksheets/sheet'+n+'.xml']).includes(doc.name))
  })
 })
+test('조기 복귀의 훈련일·숙박일·조식·교통비',()=>{
+ const p=initial(false,'훈련',2,0),r=active(p)
+ r.items=[item(5,'개인 훈련일',3000),item(13,'실제 숙박일',1000),item(6,'실제 훈련일',50000)]
+ const [a,b]=p.roster
+ r.people[a.id].to=3;r.people[b.id].stay=false;r.breakfast=true
+ r.ride=100000;r.ridePayer='학부모 개별 부담';r.family=true
+ const c=calculate(p)
+ assert.equal(c.by[5],27000);assert.equal(c.by[13],3000);assert.equal(c.by[6],300000)
+ assert.equal(c.students[0].costs[5],9000);assert.equal(c.students[1].costs[1],180000)
+ assert.equal(c.by[4],0);assert.equal(c.students[0].direct,50000);verify(c)
+ const rows=reports(p,r,c)[0].rows.slice(0,-1);assert.equal(sum(rows,z=>z[2]),c.total)
+})
+test('용도 제한과 예약 반영 가용액',()=>{
+ const p=initial(false),r=active(p),f=p.funds[0];f.amount=1000000
+ p.funds.push({...fund('숙박',5000000),cats:[0]})
+ r.expenses=[{source:f.id,cat:4,amount:900000}];r.reservations=[{source:f.id,cat:1,amount:30000}]
+ const x=E.cashflow(r,calculate(p),r.start)
+ assert.equal(x.unrestricted,70000);assert.equal(x.daily,10000);assert.equal(x.restricted,5000000)
+})

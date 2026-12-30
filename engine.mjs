@@ -73,6 +73,7 @@ export function changeDates(r,start,end){
   v.from=clamp(v.from,0,n);if(v.to!=null)v.to=clamp(v.to,v.from,n)
  }
  for(const d of Object.keys(r.menu))if(+d>n)delete r.menu[d]
+ for(const d of Object.keys(r.sessions||{}))if(+d>n)delete r.sessions[d]
  for(const d of Object.keys(r.manual))if(+d>=n)delete r.manual[d]
 }
 export const group=x=>!x?'공실':(x.role==='학생'?'학생':'인솔')+' '+x.sex
@@ -84,7 +85,7 @@ export function members(p,r){
 export function menuAt(r,d){
  const n=days(r.start,r.end)
  const present=i=>((d>0||r.leave<=['08:00','13:00','19:00'][i])&&(d<n||r.back>=['07:00','12:00','18:00'][i]))
- const training=day(r.start,d)>=r.trainStart&&day(r.start,d)<=r.trainEnd
+ const training=sessionAt(r,d).count>0
  const row=r.menu[d]||{}
  return [0,1,2,3].map(i=>({kind:r.type==='관내훈련'?(i===3&&(r.weekly||!Object.keys(r.menu).length)&&training&&days(r.trainStart,day(r.start,d))%7===0?(r.snacks||1):0):i===3?(training?r.snacks:0):present(i)?(i===0&&r.breakfast&&d?4:1):0,rate:null,shop:'',skip:[],...row[i]}))
 }
@@ -195,16 +196,22 @@ export function cost(p,r){
     total=price*u*m.kind;snack+=u*m.kind
     add(3,total,list,short(date)+' '+detail(price,'명',u,' × '+m.kind+'회'),'snack')
    }else{
+    if(m.kind===4){
+     const guests=list.filter(x=>!x.stay||x.from===d||d===0)
+     normal+=guests.length;total+=guests.length*r.normal
+     add(1,guests.length*r.normal,guests,short(date)+' 비투숙 조식 '+detail(r.normal,'명',guests.length),'normal')
+    }
     if(m.kind===1||m.kind===3){normal+=u;total+=price*u;add(1,price*u,list,short(date)+' '+meals[i]+' '+detail(price,'명',u),'normal')}
     if(m.kind===2||m.kind===3){const s=m.kind===3?r.special:price;special+=u;total+=s*u;add(2,s*u,list,short(date)+' '+meals[i]+' '+detail(s,'명',u),'special')}
    }
-   return {...m,list,users,total,price}
+   return {...m,list,users,total,price,paidBreakfast:i===0&&m.kind===4?list.filter(x=>!x.stay||x.from===d||!d).length:0}
   })
   daily.push({date,entries,total:sum(entries,e=>e.total)})
  }
  const riders=who.filter(x=>x.ride)
- add(4,r.ride,riders,won(r.ride)+' × 1식','ride')
+ add(4,rideCost(r),riders,won(r.ride)+' × 1식','ride')
  const extras=[]
+ const sessions=daily.map((_,d)=>sessionAt(r,d).count)
  const before=r.items.filter(a=>a.mode!=='비율')
  for(const a of [...before,...r.items.filter(a=>a.mode==='비율')]){
   if(a.only?.some(k=>!p.roster.some(x=>x.id===k))){
@@ -213,8 +220,16 @@ export function cost(p,r){
    continue
   }
   const targets=who.filter(x=>(a.target==='전체'||(a.target==='학생'?!staff(x):staff(x)))&&(a.only.length===0||a.only.includes(x.id))&&(a.cat!==4||x.ride))
-  const names={'인원':'명','객실':'실·박','횟수':'회','총액':'건','일수':'일','비율':'%'}
-  const count=({'인원':targets.length,'객실':roomCount,'횟수':a.count,'일수':n+1,'총액':1})[a.mode]??0
+  const personal={'개인 참가일':'인일','개인 훈련일':'인일','실제 숙박일':'인박','개인 훈련 횟수':'인회'}
+  if(personal[a.mode]){
+   const quantity=x=>a.mode==='실제 숙박일'?(x.stay?x.to-x.from:0):a.mode==='개인 참가일'?x.to-x.from+1:
+    sum(sessions.slice(x.from,x.to+1),v=>a.mode==='개인 훈련일'?Number(v>0):v)
+   const count=sum(targets,quantity),desc=detail(a.rate,personal[a.mode],count,a.units===1?'':' × '+a.units)
+   for(const x of targets)add(a.cat,a.rate*quantity(x)*a.units,[x],a.name+' · '+x.name+' '+detail(a.rate,personal[a.mode],quantity(x),' × '+a.units),a.id)
+   extras.push({...a,value:a.rate*count*a.units,desc});continue
+  }
+  const names={'실제 훈련일':'일','훈련 횟수':'회','인원':'명','객실':'실·박','횟수':'회','총액':'건','일수':'일','비율':'%'}
+  const count=({'인원':targets.length,'객실':roomCount,'횟수':a.count,'일수':n+1,'실제 훈련일':sessions.filter(Boolean).length,'훈련 횟수':sum(sessions),'총액':1})[a.mode]??0
   const units=a.mode==='총액'?1:a.units
   const value=a.mode==='비율'?Math.round(sum(lines.filter(l=>l.cat!==12),l=>l.amount)*a.rate/100):a.rate*count*units
   const desc=a.mode==='비율'?'예비비 제외 금액 × '+a.rate+'%':detail(a.rate,names[a.mode],count,units===1?'':' × '+units)
@@ -225,7 +240,7 @@ export function cost(p,r){
  const total=sum(by),spentBy=cats.map((_,i)=>sum(r.expenses.filter(e=>e.cat===i),e=>e.amount))
  const spent=sum(spentBy)
  if(!kids.length)warnings.push('참가 학생이 없습니다. 인원이나 참가 상태를 확인하세요.')
- if(!by[4]&&r.type!=='관내훈련'&&!r.noRide)warnings.push('교통비가 미산정 상태입니다. 차량 견적 또는 별도 부담 여부를 확인하세요.')
+ if(!by[4]&&r.type!=='관내훈련'&&!r.noRide&&!outsideRide(r))warnings.push('교통비가 미산정 상태입니다. 차량 견적 또는 별도 부담 여부를 확인하세요.')
  if(who.some(x=>x.status==='예정'))warnings.push('참가 예정 인원도 계산에 포함했습니다.')
  if(r.hotelBudget&&by[0]>r.hotelBudget)warnings.push('숙박 예산을 '+won(by[0]-r.hotelBudget)+' 초과했습니다.')
  if(r.expenses.some(e=>!p.funds.some(f=>f.id===e.source&&f.state==='확정'&&(!f.phase||f.phase===r.id)&&(!f.cats.length||f.cats.includes(e.cat)))))warnings.push('지출에 연결된 재원이나 사용 범위를 다시 확인하세요.')
@@ -328,8 +343,11 @@ export function distribute(c,r,a){
 }
 export function calculate(p,r=active(p)){
  const c=cost(p,r),a=allocate(sourcesFor(p,r),c.by),people=distribute(c,r,a)
+ const fares=people.filter(x=>x.ride&&!staff(x))
+ if(r.ridePayer==='학부모 개별 부담')split(r.ride,fares.map(()=>1)).forEach((v,i)=>{fares[i].direct=v;if(r.family)fares[i].family+=v})
  const students=people.filter(x=>!staff(x)),avg=students.length?Math.round(sum(students,x=>x.total)/students.length):0
  const warnings=[...c.warnings]
+ if(r.ridePayer==='학부모 개별 부담'&&r.ride&&!fares.length)warnings.push('교통을 이용하는 학생이 없어 별도 교통비를 배분할 수 없습니다.')
  if(people.some(x=>x.id==='unassigned'))warnings.push('대상자가 없는 경비는 공통 경비로 분리했습니다.')
  if(a.unused&&a.gap)warnings.push('사용 항목 제한으로 '+won(a.unused)+'을 배정하지 못했습니다.')
  for(const f of a.sourceRows)if(sum(r.expenses.filter(x=>x.source===f.id),x=>x.amount)>f.available)warnings.push(f.name+' 실제 지출이 배정액을 초과했습니다.')
@@ -477,7 +495,7 @@ export function reverse(p,r,c){
 }
 export function setEventDefaults(r){
  const local=r.type==='관내훈련',single=r.start===r.end
- r.menu={};r.manual={};r.breakfast=false
+ r.menu={};r.manual={};r.sessions={};r.breakfast=false
  r.leave=local||single?'08:30':'14:00';r.back=local||single?'17:00':'16:00'
  r.trainStart=day(r.start,local||single?0:1);r.trainEnd=r.end
  r.weekly=local;r.snacks=local?1:2
@@ -494,4 +512,34 @@ export function mergeRoster(p,r,rows,replace){
   }else addPerson(p,x,r)
  }
  if(replace)for(const phase of p.phases)for(const x of old)if(!used.has(x.id))delete phase.people[x.id]
+}
+export function sessionAt(r,d){
+ const date=day(r.start,d),training=date>=r.trainStart&&date<=r.trainEnd
+ const v={am:training&&(d>0||r.leave<='09:00')&&(date!==r.end||r.back>='09:00'),pm:training&&(d>0||r.leave<='14:00')&&(date!==r.end||r.back>='14:00'),...r.sessions?.[d]}
+ return {...v,count:Number(v.am)+Number(v.pm)}
+}
+export const payers=['학교운동부 예산','교육지원청 직접 지원','학부모 개별 부담','학교 차량 이용','타 학교 공동 부담','교통비 미발생']
+export const outsideRide=r=>[1,2,3,5].includes(payers.indexOf(r.ridePayer))
+export function rideCost(r){
+ return outsideRide(r)?0:r.ridePayer===payers[4]?Math.max(0,r.ride-(r.rideSupport||0)):r.ride
+}
+export function cashflow(r,c,now=today()){
+ const sources=c.sourceRows.map(f=>{
+  const spent=sum(r.expenses.filter(e=>e.source===f.id),e=>e.amount)
+  const reserved=sum((r.reservations||[]).filter(e=>e.source===f.id),e=>e.amount)
+  return {...f,spent,reserved,remaining:f.available-spent-reserved}
+ })
+ const unrestricted=sum(sources.filter(f=>!f.cats.length),f=>f.remaining)
+ const restricted=sum(sources.filter(f=>f.cats.length),f=>f.remaining)
+ const upcoming=sum(r.reservations||[],e=>e.amount)
+ const left=clamp(days(now,r.end)+1,0,c.n+1)
+ return {sources,unrestricted,restricted,upcoming,left,daily:left?Math.max(0,Math.floor(Math.min(unrestricted,c.balance-upcoming)/left)):0}
+}
+export function priceReview(c){
+ return cats.flatMap((title,j)=>{
+  const total=c.by[j],actual=c.spentBy[j]
+  if(!total&&!actual)return []
+  const units=[c.roomCount,c.normal,c.special,c.snack,1][j]||0
+  return [{title,total,actual,delta:total-actual,unit:['실·박','식','식','회','건'][j],units,rate:units&&actual?Math.round(actual/units):0}]
+ })
 }

@@ -2,9 +2,9 @@ import React,{useState,useMemo,useEffect,useRef,useContext,createContext} from '
 import {createRoot} from 'react-dom/client'
 import {produce} from 'immer'
 import {LayoutDashboard,Users,Hotel,Calculator,Wallet,ReceiptText,Files,ChevronDown,ChevronRight,ChevronLeft,Plus,Minus,Undo2,CloudCheck,Database,HelpCircle,CalendarDays,MapPin,Pencil,ArrowRight,ArrowUpRight,Download,Upload,Copy,Trash2,X,Check,FileText,CircleAlert,UserPlus,Settings2,ArrowRightLeft,Utensils,Bus,Lock,LockOpen,Coins,HandCoins,UserRound,ChartPie,ArrowDownToLine,Save,ClipboardList,ClipboardPaste,Printer,FileSpreadsheet,CheckCircle2,AlertTriangle,Phone,Menu,FolderOpen,Scale,RefreshCw,SlidersHorizontal,Info,Eye,Table2,FolderPlus,CalendarRange,ChevronUp,LifeBuoy,BedDouble,RotateCcw,Landmark,Filter,ChartNoAxesCombined,ArrowDown,Paperclip,BadgeCheck,Ticket} from 'lucide-react'
-import {id,fmt,won,sum,clamp,day,today,days,short,cats,colors,modes,meals,mealTypes,split,person,participant,roomType,item,fund,phase,initial,active,addPerson,changeDates,group,staff,members,menuAt,nightRate,roomsFor,cost,allocate,sourcesFor,calculate,changeGuests,compareGuests,adjustMeal,propose,reverse,mergeRoster,identity,setEventDefaults} from './engine.mjs'
+import {id,fmt,won,sum,clamp,day,today,days,short,cats,colors,modes,meals,mealTypes,split,person,participant,roomType,item,fund,phase,initial,active,addPerson,changeDates,group,staff,members,menuAt,nightRate,roomsFor,cost,allocate,sourcesFor,calculate,changeGuests,compareGuests,adjustMeal,propose,reverse,mergeRoster,identity,setEventDefaults,sessionAt,payers,rideCost,outsideRide,cashflow,priceReview} from './engine.mjs'
 import {read,save,download,backup,restore,snapshots,clearSnapshots,validate} from './store.mjs'
-import {reports,exportExcel,plain,convert,show} from './reports.mjs'
+import {reports,exportExcel,plain,convert,show,familyFile,familyArchive} from './reports.mjs'
 import Pool from './pool.jsx'
 
 const nav=['종합 현황','참가자 관리','숙박·식사','경비 계산','예산 설계','지출 정산','문서 출력']
@@ -164,7 +164,7 @@ function PlanList(){
  const {db,p,open,commit,go,choosePhase}=useApp()
  return <Modal title="계획 관리" actions={<><Btn onClick={()=>{commit((a,r,d)=>{const s=initial();d.plans.push(s);d.id=s.id});go(0)}}>예시 불러오기</Btn><Btn kind="primary" icon={Plus} onClick={()=>open(<NewPlan/>)}>새 계획</Btn></>}>
  {db.plans.map(x=><div key={x.id} className="listItem"><button className="itemName" onClick={()=>{commit((a,b,d)=>{d.id=x.id},true);go(0)}}><b>{x.name} {x.id===p.id&&<Tag>선택됨</Tag>}</b><p>{x.phases.length}개 차수 · 명단 {x.roster.length}명</p></button>
- <Icon i={Copy} title="계획 복제" onClick={()=>{const y=structuredClone(x);y.id=id();y.name+=' (복사)';y.demo=false;y.phases.forEach(r=>r.expenses=[]);commit((a,b,d)=>{d.plans.push(y);d.id=y.id});go(0)}}/>
+ <Icon i={Copy} title="계획 복제" onClick={()=>{const y=structuredClone(x);y.id=id();y.name+=' (복사)';y.demo=false;y.phases.forEach(r=>{r.expenses=[];r.reservations=[]});commit((a,b,d)=>{d.plans.push(y);d.id=y.id});go(0)}}/>
  <Icon i={Trash2} title="계획 삭제" onClick={()=>open(<Confirm action={()=>{commit((a,r,d)=>{d.plans=d.plans.filter(t=>t.id!==x.id);if(!d.plans.length)d.plans=[initial(false,'새 훈련 계획',0,0)];if(d.id===x.id)d.id=d.plans[0].id});go(0)}}>‘{x.name}’의 모든 차수와 명단, 지출을 삭제합니다.</Confirm>)}/></div>)}
  <p>계획을 복제할 때 지출 내역과 영수증은 제외됩니다.</p>
  <div className="rule"/><h3>현재 계획의 차수</h3>
@@ -177,7 +177,7 @@ function EditPhase({add=false,target}){
  const [v,set]=useState(()=>{
   if(!add)return structuredClone(target||r)
   const x=structuredClone(r)
-  Object.assign(x,{id:id(),label:(p.phases.length+1)+'차',expenses:[],manual:{},share:0,quotes:[]})
+  Object.assign(x,{id:id(),label:(p.phases.length+1)+'차',expenses:[],reservations:[],manual:{},share:0,quotes:[]})
   changeDates(x,day(r.end,1),day(r.end,1+days(r.start,r.end)))
   return x
  })
@@ -328,6 +328,7 @@ function Participants(){
  {r.mode===3&&<div className="three">{[...new Set(c.kids.map(x=>x.school))].map(k=><F key={k} name={k+' 가중치'}><Num v={Object.hasOwn(r.schoolWeights,k)?r.schoolWeights[k]:null} placeholder="인원 비례" set={n=>edit(v=>{v.schoolWeights[k]=n})} max={1000}/></F>)}<Btn onClick={()=>edit(v=>{v.schoolWeights={}})}>가중치 초기화</Btn></div>}
  <Tick v={r.family} set={n=>edit(v=>{v.family=n})}>검토용으로 학생 미충당액을 학부모 예상 부담액에 표시</Tick>
  </Panel>
+ {r.ridePayer===payers[2]&&<Tip>개별 교통비 {won(r.ride)}은 학교 총액에서 제외하고 학부모 예상 부담액 표시 시 더합니다.</Tip>}
  <Panel title="개인별 경비" sub="확정 재원의 항목별 배정액을 각자의 비용에 비례해 나눕니다. 단위는 원입니다." action={<Text v={q} set={Q} placeholder="이름·학교 검색"/>}>
  <Table cols={['성명','학교',...(r.mode===4?['가중치']:[]),'숙박','일반식','특식','간식','교통','그 외','총액','지원액','미충당','예상 부담']}>
  {choices.map(x=><tr key={x.id}><td>{x.name}</td><td>{x.school}</td>{r.mode===4&&<td>{!staff(x)&&<Num v={x.weight} set={n=>settings(x,{weight:n})} max={1000}/>}</td>}{x.costs.slice(0,5).map((v,i)=><td key={i}>{fmt(v)}</td>)}<td>{fmt(sum(x.costs.slice(5)))}</td><td><b>{fmt(x.total)}</b></td><td className="blueText">{fmt(x.aid)}</td><td className="red">{fmt(x.due)}</td><td>{r.family&&!staff(x)?fmt(x.family):'—'}</td></tr>)}</Table>
@@ -341,12 +342,14 @@ function PersonModal({x}){
  const {p,r,c,commit,close}=useApp()
  const [who,W]=useState(x||{...person(1,'남','학생',p.roster[0]?.school),name:''}),[v,V]=useState(x?r.people[x.id]:{...participant(),stay:r.type!=='관내훈련'})
  const put=(k,n)=>W({...who,[k]:n})
- return <Modal title={x?'참가자 수정':'참가자 추가'} actions={<Btn kind="primary" disabled={!who.name.trim()} onClick={()=>{
+ const [allow,Allow]=useState(false),dup=p.roster.some(y=>y.id!==who.id&&identity(y)===identity(who))
+ return <Modal title={x?'참가자 수정':'참가자 추가'} actions={<Btn kind="primary" disabled={!who.name.trim()||dup&&!allow} onClick={()=>{
  commit((a,t)=>{const row={...who,name:who.name.trim(),school:who.school.trim()||'소속 미입력'}
  if(x)a.roster[a.roster.findIndex(b=>b.id===x.id)]=row;else addPerson(a,row,t)
  t.people[row.id]=v
  });close()
  }}>저장</Btn>}>
+ {dup&&<Tip warn><Tick v={allow} set={Allow}>동일한 참가자가 있습니다. 동명이인으로 확인했습니다.</Tick></Tip>}
  <div className="two">{[['name','이름'],['school','학교'],['grade','학년']].map(([k,t])=><F key={k} name={t}><Text v={who[k]} set={n=>put(k,n)} maxLength={40}/></F>)}
  <F name="성별"><Sel v={who.sex} set={n=>put('sex',n)} options={['남','여']}/></F>
  <F name="구분"><Sel v={who.role} set={n=>put('role',n)} options={roles}/></F><F name={r.label+' 상태'}><Sel v={v.status} set={status=>V({...v,status})} options={['확정','예정','불참']}/></F>
@@ -361,12 +364,16 @@ function parseRoster(t){
  const field=(row,keys,i)=>row[head?h.findIndex(x=>keys.includes(x)):i]||''
  return lines.slice(head?1:0).map(row=>{
  const short=row.length===2,name=field(row,['이름','성명'],0),sex=field(row,['성별'],short?1:3).slice(0,1)
- const role=field(row,['역할','구분'],4)
- return {...person(1,sex,roles.includes(role)?role:'학생',short&&!head?'우리 학교':field(row,['학교','소속'],1)||'우리 학교'),name,grade:short&&!head?'':field(row,['학년'],2).replace('학년',''),error:!name||!['남','여'].includes(sex)}
+ const entry=field(row,['역할','구분','직책'],4).replaceAll(' ','')
+ const alias={감독:'감독교사',감독교사:'감독교사',담당교사:'감독교사',교사:'감독교사',지도자:'코치',운동부지도자:'코치',학교운동부지도자:'코치',인솔:'인솔자',선수:'학생',학생선수:'학생'}
+ const role=Object.hasOwn(alias,entry)?alias[entry]:entry||'학생'
+ return {...person(1,sex,roles.includes(role)?role:'학생',short&&!head?'우리 학교':field(row,['학교','소속'],1)||'우리 학교'),name,grade:short&&!head?'':field(row,['학년'],2).replace('학년',''),error:!roles.includes(role)?'구분 확인 · '+role:!name||!['남','여'].includes(sex)?'이름과 성별(남/여) 확인':''}
  })
 }
 function ImportPeople(){
  const {p,c,commit,close}=useApp(),[t,T]=useState(''),[mode,M]=useState(0),rows=useMemo(()=>parseRoster(t),[t])
+ const [allow,Allow]=useState(false)
+ const dup=rows.filter((x,i)=>[...(!mode?p.roster:[]),...rows.slice(0,i)].some(y=>identity(x)===identity(y)))
  const valid=rows.length>0&&!rows.some(x=>x.error)&&rows.length+(mode===0?p.roster.length:0)<=300
  const preview=useMemo(()=>{
   if(!valid)return null
@@ -374,13 +381,14 @@ function ImportPeople(){
   mergeRoster(v,active(v),rows,mode)
   return calculate(v)
  },[p,rows,mode,valid])
- return <Modal title="엑셀 명단 붙여넣기" actions={<Btn kind="primary" disabled={!rows.length||rows.some(x=>x.error)||rows.length+(mode===0?p.roster.length:0)>300} onClick={()=>{
+ return <Modal title="엑셀 명단 붙여넣기" actions={<Btn kind="primary" disabled={!valid||!!dup.length&&!allow} onClick={()=>{
  commit((a,r)=>mergeRoster(a,r,rows,mode));close()
  }}>{rows.length}명 {mode?'교체':'추가'}</Btn>}>
- <Seg list={['명단에 추가','전체 명단 교체']} v={mode} set={M}/>
+ <Seg list={['명단에 추가','전체 명단 교체']} v={mode} set={i=>{M(i);Allow(false)}}/>
  <p>성명, 학교, 학년, 성별, 구분 순서로 표를 복사해 붙여넣으세요. 첫 줄에 열 제목이 있으면 순서를 자동 인식합니다. 이름과 성별 두 열만 입력해도 됩니다.</p>
- <textarea rows={5} placeholder={'학생 A\t예시초\t5\t남\t학생\n학생 B\t예시초\t4\t여\t학생'} value={t} onChange={e=>T(e.target.value)}/>
- {!!rows.length&&<div className="miniList">{rows.map((x,i)=><p key={i} className={x.error?'red':''}>{i+1}. {x.name} · {x.school} · {x.grade} · {x.sex} · {x.role} {x.error?'이름과 성별(남/여) 확인':''}</p>)}</div>}
+ {!!dup.length&&<Tip warn>중복 의심 {dup.length}건 · {dup.map(x=>x.name).join(', ')}<Tick v={allow} set={Allow}>동명이인으로 확인해 모두 등록</Tick></Tip>}
+ <textarea rows={5} placeholder={'학생 A\t예시초\t5\t남\t학생\n학생 B\t예시초\t4\t여\t학생'} value={t} onChange={e=>{T(e.target.value);Allow(false)}}/>
+ {!!rows.length&&<div className="miniList">{rows.map((x,i)=><p key={i} className={x.error?'red':''}>{i+1}. {x.name} · {x.school} · {x.grade} · {x.sex} · {x.role} {x.error}</p>)}</div>}
  {preview&&<Tip warn={preview.invalid}>현재 차수 {won(c.total)} → {won(preview.total)} {preview.unresolved?'· 대상을 잃은 경비는 보류됩니다. 재지정이 필요합니다.':''}</Tip>}
  <Tip warn={!!mode}>{mode?'성명·학교·학년·성별·구분이 같은 학생은 개인 설정을 유지합니다. 빠진 사람은 모든 차수에서 제외됩니다. 신규 등록은 현재 차수만 적용됩니다.':'현재 차수에만 참가 처리됩니다. 전체 명단은 최대 300명입니다.'}</Tip></Modal>
 }
@@ -441,13 +449,14 @@ function Meals(){
  const {r,c,edit,open}=useApp()
  return <>
  <Panel title={r.restaurant||'식비 설정'} action={<Tick v={r.breakfast} set={b=>edit(v=>{v.breakfast=b})}>숙소 조식 포함</Tick>}>
- <div className="four">{[['normal','일반식 단가'],['special','특식 단가'],['snack','간식 단가'],['snacks','훈련일 간식 횟수']].map(([k,t])=><F key={k} name={t}><Num v={r[k]} set={n=>edit(v=>{v[k]=n})} unit={k==='snacks'?'회':'원'} disabled={locked(r,k==='snacks'?'snack':k)} max={k==='snacks'?10:9999999}/></F>)}</div>
+ <div className="four">{[['normal','일반식 단가'],['special','특식 단가'],['snack','간식 단가'],['snacks',r.type==='관내훈련'?'주간 제공일 간식 횟수':'훈련일 간식 횟수']].map(([k,t])=><F key={k} name={t}><Num v={r[k]} set={n=>edit(v=>{v[k]=n})} unit={k==='snacks'?'회':'원'} disabled={locked(r,k==='snacks'?'snack':k)} max={k==='snacks'?10:9999999}/></F>)}</div>
  <div className="summary">일반식 {c.normal}인분 · 특식 {c.special}인분 · 간식 {c.snack}인분 <b>{won(sum(c.daily,x=>x.total))}</b></div>
  </Panel>
+ {r.breakfast&&<Tip>전날 투숙한 사람만 무료입니다. 통학·합류 학생은 일반식 단가로 계산하며 끼니별로 제외할 수 있습니다.</Tip>}
  <Panel title="식사 일정" sub="인원 표시를 누르면 식사별 참석자와 식당, 단가를 수정할 수 있습니다." action={<Btn icon={RefreshCw} onClick={()=>open(<Confirm title="식사 일정을 초기화할까요?" text="초기화" kind="primary" action={()=>edit(v=>{v.menu={};if(v.type==='관내훈련'){v.weekly=true;v.snacks=1}})}>{r.type==='관내훈련'?'통학 기준으로 일반식 없이 훈련 첫날부터 주 1회 간식으로 되돌립니다.':'수정한 식사별 인원과 단가를 기본 설정으로 되돌립니다.'}</Confirm>)}>일정 초기화</Btn>}>
  <Table cols={['날짜',...meals,'간식','하루 합계']}>{c.daily.map(({date,entries,total},d)=><tr key={d}><td>{short(date)}</td>{entries.map((m,i)=><td key={i}><div className="foodCell">
  <Sel v={m.kind} options={i===3?Array.from({length:11},(_,j)=>[j,j+'회']):mealTypes.map((x,j)=>[j,x]).filter(([j])=>i===0||j!==4)} aria-label={date+' '+(meals[i]||'간식')} number set={k=>edit(v=>adjustMeal(v,d,i,{kind:k,rate:null}))} className={i<3&&(m.kind===2||m.kind===3)?'special':''}/>
- <button className="textLink" onClick={()=>open(<MealModal d={d} i={i}/>)}>{m.kind?m.list.length+'명 · '+won(m.total):'상세 설정'} <Pencil size={12}/></button></div></td>)}<td><b>{won(total)}</b></td></tr>)}</Table>
+ <button className="textLink" onClick={()=>open(<MealModal d={d} i={i}/>)}>{m.kind?m.list.length+'명 · '+won(m.total)+(m.paidBreakfast?' (유료 '+m.paidBreakfast+'명)':''):'상세 설정'} <Pencil size={12}/></button></div></td>)}<td><b>{won(total)}</b></td></tr>)}</Table>
  </Panel>
  </>
 }
@@ -468,8 +477,12 @@ function Costs(){
  {[['room','숙박비',c.roomCount+'실·박',c.night.reduce((v,b)=>v+b.total,0)],['normal','식비',c.normal+'인분',1],['special','특식비',c.special+'인분',2],['snack','간식비',c.snack+'인분',3],['ride','교통비','차량 등 총액',4]].map(([k,t,n],i)=><tr key={k}>
  <td><b>{t}</b></td><td><Num v={i?r[k]:r.rooms[0].rate} set={a=>edit(v=>{if(i)v[k]=a;else v.rooms[0].rate=a})} disabled={locked(r,k)} unit="원" label={t}/></td><td>{n}</td>
  <td><b>{won(sum(c.lines.filter(x=>x.key===k),x=>x.amount))}</b></td>
- <td><LockBtn k={k}/></td><td>{i===4?<Tick v={r.noRide} set={v=>edit(t=>{t.noRide=v})}>별도 부담</Tick>:<button className="textLink" onClick={()=>go(2,i===0?0:1)}>{i?'식사 일정':'객실별 단가'} ›</button>}</td></tr>)}
- </Table></Panel>
+ <td><LockBtn k={k}/></td><td>{i===4?<Sel aria-label="교통비 부담 주체" v={r.ridePayer||payers[0]} options={payers} set={v=>edit(t=>{t.ridePayer=v;t.noRide=false})}/>:<button className="textLink" onClick={()=>go(2,i===0?0:1)}>{i?'식사 일정':'객실별 단가'} ›</button>}</td></tr>)}
+ </Table>
+ {r.noRide&&!r.ridePayer&&<Tip warn>기존 별도 부담 표시가 있습니다. 실제 부담 주체를 선택하세요. 선택 전에는 종전 금액을 유지합니다.</Tip>}
+ {r.ridePayer===payers[4]&&<F name="타 학교 분담액"><Num v={r.rideSupport||0} max={r.ride} unit="원" set={n=>edit(t=>{t.rideSupport=n})}/></F>}
+ {r.ridePayer&&<Tip>{r.ridePayer} · 학교 계획 반영액 {won(rideCost(r))} {r.ridePayer===payers[2]?'· 입력한 별도 교통비를 교통 이용 학생끼리 나눠 개인 안내서에 표시합니다.':''}</Tip>}
+ </Panel>
  <Panel title="세부 항목" sub="시설 이용, 레인 대여, 인솔, 종목별 참가비 등을 추가합니다. 대상과 산출 방식을 자유롭게 바꿀 수 있습니다." action={<Btn kind="primary" icon={Plus} onClick={()=>open(<Extra/>)}>경비 추가</Btn>}>
  <Table cols={['항목','대상','단가·비율','산출 근거','금액','관리']}>
  {r.items.map((a,i)=>{
@@ -495,11 +508,12 @@ function Extra({a}){
  return <Modal title={a?'경비 수정':'경비 추가'} actions={<Btn kind="primary" disabled={!v.name.trim()||a?.locked||orphan} onClick={()=>{edit(t=>{if(a)t.items[t.items.findIndex(x=>x.id===a.id)]=v;else t.items.push(v)});close()}}>저장</Btn>}>
  <div className="two"><F name="경비 분류"><Sel options={cats.map((x,i)=>[i,x])} number v={v.cat} set={cat=>set({cat,name:cats[cat],target:cat===11?'인솔자':'학생',mode:v.mode==='비율'?'총액':v.mode,only:[]})}/></F>
  <F name="세부 항목명"><Text v={v.name} set={name=>set({name})}/></F>
- <F name="산출 방식"><Sel options={['인원','객실','횟수','일수','총액',...(v.cat===12?['비율']:[])]} v={v.mode} set={mode=>set({mode,rate:mode==='비율'?5:v.rate})}/></F>
+ <F name="산출 방식"><Sel options={['인원','객실','횟수','일수','실제 훈련일','훈련 횟수','개인 참가일','개인 훈련일','실제 숙박일','개인 훈련 횟수','총액',...(v.cat===12?['비율']:[])]} v={v.mode} set={mode=>set({mode,rate:mode==='비율'?5:v.rate})}/></F>
  <F name={v.mode==='비율'?'예비비 제외 합계 대비':'단가'}><Num v={v.rate} set={rate=>set({rate})} max={v.mode==='비율'?100:999999999} unit={v.mode==='비율'?'%':'원'}/></F>
  {v.mode==='횟수'&&<F name="횟수·수량"><Num v={v.count} set={count=>set({count})} max={5000}/></F>}
  {!['총액','비율'].includes(v.mode)&&<F name="추가 배수 (종목·횟수·시간)"><Num v={v.units} set={units=>set({units})} max={5000}/></F>}
  <F name="배분 대상"><Sel v={v.target} options={['학생','인솔자','전체']} set={target=>set({target,only:[]})}/></F></div>
+ <p>일수는 이동일 포함 전체 기간입니다. 실제 훈련일과 훈련 횟수는 오전·오후 일정에 연동됩니다. 개인 기준은 합류·복귀일과 숙박 여부를 반영합니다.</p>
  {orphan&&<Tip warn>삭제된 대상이 있습니다. <button onClick={()=>set({only:v.only.filter(k=>p.roster.some(x=>x.id===k))})}>삭제된 지정 해제 후 다시 선택</button></Tip>}
  <p>선택한 사람에게만 적용합니다. 체크가 없으면 배분 대상 전체에 적용합니다.</p>
  <div className="three">{c.who.filter(x=>v.target==='전체'||(v.target==='학생'?!staff(x):staff(x))).map(x=><Tick key={x.id} v={v.only.includes(x.id)} set={b=>set({only:b?[...v.only,x.id]:v.only.filter(k=>k!==x.id)})}>{x.name}</Tick>)}</div>
@@ -515,7 +529,7 @@ function Budget(){
  <Panel title="예산 재원" sub="확정된 금액만 배분합니다. 공통 재원은 차수별 가중치에 따라 나누고, 사용 항목 제한을 지켜 배정합니다.">
  <Table cols={['재원명','상태','사용 범위','전체 금액','현재 차수 배정','편성액','미사용액','']}>
  {p.funds.map((f,i)=>{
- const source=c.sourceRows.find(s=>s.id===f.id),used=p.phases.some(v=>v.expenses.some(e=>e.source===f.id))
+ const source=c.sourceRows.find(s=>s.id===f.id),used=p.phases.some(v=>[...v.expenses,...(v.reservations||[])].some(e=>e.source===f.id))
  return <tr key={f.id}><td><button className="textLink" onClick={()=>open(<FundModal f={f}/>)}>{f.name}</button></td>
  <td><Sel v={f.state} options={['확정','신청 중','검토 중']} disabled={used} set={b=>commit(a=>{a.funds[i].state=b})} aria-label={f.name+' 상태'}/></td><td>{p.phases.find(v=>v.id===f.phase)?.label||'공통'} · {f.cats.length?f.cats.map(k=>cats[k]).join(', '):'전체 항목'}</td>
  <td><Num v={f.amount} set={n=>commit(a=>{a.funds[i].amount=n})} label={f.name+' 금액'} unit="원"/></td>
@@ -536,7 +550,7 @@ function Budget(){
 }
 function FundModal({f}){
  const {p,r,commit,close}=useApp(),[v,S]=useState(f||{...fund(''),phase:r.id})
- const set=o=>S({...v,...o}),used=f&&p.phases.some(t=>t.expenses.some(e=>e.source===f.id))
+ const set=o=>S({...v,...o}),used=f&&p.phases.some(t=>[...t.expenses,...(t.reservations||[])].some(e=>e.source===f.id))
  return <Modal title={f?'예산 재원 수정':'예산 재원 추가'} actions={<Btn kind="primary" disabled={!v.name.trim()} onClick={()=>{commit(a=>{if(f)a.funds[a.funds.findIndex(x=>x.id===v.id)]=v;else a.funds.push(v)});close()}}>저장</Btn>}>
  <div className="two"><F name="재원명"><Text v={v.name} set={name=>set({name})} list="fundnames" placeholder="지원금 이름"/><datalist id="fundnames">{['학교운동부 운영비','교육청 지원금','특별훈련비','대회 출전 지원금','기타 지원금'].map(t=><option key={t}>{t}</option>)}</datalist></F>
  <F name="금액"><Num v={v.amount} set={amount=>set({amount})} unit="원"/></F>
@@ -593,21 +607,28 @@ function Limits(){
 }
 function Spending(){
  const {r,c,open,edit}=useApp(),[choice,Q]=useState(-1)
- const left=clamp(days(today(),r.end)+1,0,c.n+1)
+ const flow=cashflow(r,c),{left}=flow
  const rows=r.expenses.filter(x=>choice<0||x.cat===choice).sort((a,b)=>b.date.localeCompare(a.date))
  return <>
- <div className="three">{[['실제 지출',won(c.spent)],['확정 예산 잔액',won(c.balance)],['남은 '+left+'일 · 하루 평균 한도',left?won(Math.floor(Math.max(c.balance,0)/left)):'일정 종료']].map(([t,n])=><div className="box metric" key={t}><span>{t}</span><h2>{n}</h2></div>)}</div>
+ <div className="three">{[['실제 지출',won(c.spent)],['확정 예산 잔액',won(c.balance)],['남은 '+left+'일 · 하루 자유 사용 한도',left?won(flow.daily):'일정 종료']].map(([t,n])=><div className="box metric" key={t}><span>{t}</span><h2>{n}</h2></div>)}</div>
+ <div className="three">{[['자유 사용 잔액',flow.unrestricted],['용도 지정 잔액',flow.restricted],['결제 예정',flow.upcoming]].map(([n,v])=><div key={n} className="box metric"><span>{n}</span><h2 className={v<0?'red':''}>{won(v)}</h2></div>)}</div>
+ <Panel title="결제 예정" sub="예약금과 미결제액을 먼저 등록한 뒤 실제 결제 시 전환하세요." action={<Btn onClick={()=>open(<Expense pending/>)}>결제 예정 추가</Btn>}>
+ {(r.reservations||[]).map(x=><div className="listItem" key={x.id}><div><b>{x.shop||cats[x.cat]} · {won(x.amount)}</b><p>{x.date} · {cats[x.cat]} · {c.sourceRows.find(f=>f.id===x.source)?.name}</p></div><div className="row"><Btn onClick={()=>open(<Expense e={x} pending/>)}>수정</Btn><Btn kind="light" onClick={()=>open(<Expense e={x} paying/>)}>지출로 전환</Btn><Icon title="예약 삭제" i={Trash2} onClick={()=>open(<Confirm action={()=>edit(t=>{t.reservations=t.reservations.filter(q=>q.id!==x.id)})}>이 예약 내역을 삭제합니다.</Confirm>)}/></div></div>)}
+ </Panel>
  <Panel title="지출 내역" sub="예상 경비와 구분해 실제 결제 금액만 기록합니다." action={<div className="row"><Sel v={choice} set={Q} options={[[-1,'전체 항목'],...cats.map((t,i)=>[i,t])]} number/><Btn kind="primary" icon={Plus} onClick={()=>open(<Expense/>)}>지출 추가</Btn></div>}>
  {rows.length?<Table cols={['날짜','분류','거래처','사용 재원','지출 금액','메모','증빙','관리']}>{rows.map(x=><tr key={x.id}><td>{x.date}</td><td>{cats[x.cat]}</td><td>{x.shop||'—'}</td><td>{c.sourceRows.find(f=>f.id===x.source)?.name||'미지정'}</td><td>{won(x.amount)}</td><td>{x.memo}</td><td>{x.file&&<Icon i={Paperclip} title="영수증 저장" onClick={()=>saveReceipt(x.file)}/>}</td><td><Icon i={Pencil} title="지출 수정" onClick={()=>open(<Expense e={x}/>)}/><Icon i={Trash2} title="지출 삭제" onClick={()=>open(<Confirm action={()=>edit(v=>{v.expenses=v.expenses.filter(y=>y.id!==x.id)})}>지출 {won(x.amount)}과 연결된 영수증을 삭제합니다.</Confirm>)}/></td></tr>)}</Table>:<Empty>기록된 지출이 없습니다. 결제한 금액을 추가하세요.</Empty>}
  <div className="summary">표시 내역 {rows.length}건 <b>합계 {won(sum(rows,x=>x.amount))}</b></div>
  </Panel>
  <div className="two">
  <Panel title="경비별 정산"><Table cols={['항목','계획액','실제 지출','차액']}>{cats.map((t,i)=>(c.by[i]||c.spentBy[i])?<tr key={i}><td>{t}</td><td>{fmt(c.by[i])}</td><td>{fmt(c.spentBy[i])}</td><td className={c.by[i]<c.spentBy[i]?'red':''}>{fmt(c.by[i]-c.spentBy[i])}</td></tr>:null)}</Table></Panel>
- <Panel title="재원별 잔액"><Table cols={['재원','배정액','지출액','잔액']}>{c.sourceRows.map(f=>{
+ <Panel title="재원별 잔액"><Table cols={['재원','배정액','지출액','결제 예정','가용 잔액']}>{flow.sources.map(f=>{
  const n=sum(r.expenses.filter(x=>x.source===f.id),x=>x.amount)
- return <tr key={f.id}><td>{f.name}</td><td>{fmt(f.available)}</td><td>{fmt(n)}</td><td className={n>f.available?'red':''}>{fmt(f.available-n)}</td></tr>
+ return <tr key={f.id}><td>{f.name}</td><td>{fmt(f.available)}</td><td>{fmt(n)}</td><td>{fmt(f.reserved)}</td><td className={f.remaining<0?'red':''}>{fmt(f.remaining)}</td></tr>
  })}</Table>
- <p>하루 한도는 확정 예산에서 실제 지출을 뺀 잔액 기준입니다. 아직 결제하지 않은 예약 비용과 재원별 사용 범위는 별도로 확인하세요.</p></Panel></div>
+ <p>하루 한도는 결제 예정액과 용도 지정액을 제외한 자유 사용 잔액을 남은 일수로 나눕니다. 총 가용액을 넘지 않습니다.</p></Panel></div>
+ <Panel title="정산 분석 · 다음 훈련 단가" sub="지출을 모두 등록한 뒤 확인하세요. 실제 지출을 계획 수량으로 나눈 참고값이며 수량이 달라지면 조정이 필요합니다.">
+ <Table cols={['항목','계획 수량','지출 합계','다음 단가 제안']}>{priceReview(c).filter(x=>x.units).map(x=><tr key={x.title}><td>{x.title}</td><td>{x.units}{x.unit}</td><td>{won(x.actual)}</td><td>{x.rate?won(x.rate):'지출 대기'}</td></tr>)}</Table></Panel>
+ {flow.sources.filter(f=>f.remaining<0).map(f=><Tip warn key={f.id}>{f.name} 가용액 {won(-f.remaining)} 초과</Tip>)}
  {c.warnings.filter(x=>x.includes('지출')).map(x=><Tip warn key={x}>{x}</Tip>)}
  </>
 }
@@ -616,13 +637,15 @@ function saveReceipt(file){
  const type=file.url.slice(5,file.url.indexOf(';'))
  download(new Blob([bytes],{type}),'영수증_'+file.name.replace(/\.[^.]+$/,'')+'.'+type.split('/')[1])
 }
-function Expense({e}){
- const {r,c,edit,close}=useApp(),[v,S]=useState(e||{id:id(),date:today(),cat:1,shop:'',source:'',amount:0,memo:'',file:null}),[error,E]=useState(''),[busy,B]=useState(false)
+function Expense({e,pending=false,paying=false}){
+ const {r,c,edit,close}=useApp(),[v,S]=useState(paying?{...e,date:today()}:e||{id:id(),date:today(),cat:1,shop:'',source:'',amount:0,memo:'',file:null}),[error,E]=useState(''),[busy,B]=useState(false)
  const valid=c.sourceRows.filter(f=>!f.cats.length||f.cats.includes(v.cat))
  const set=o=>S(prev=>({...prev,...o}))
  const source=valid.find(f=>f.id===v.source)
- const diff=source?source.available-sum(r.expenses.filter(x=>x.source===v.source&&x.id!==v.id),x=>x.amount)-v.amount:0
- return <Modal title={e?'지출 수정':'지출 추가'} actions={<Btn disabled={busy||!v.date||!v.amount||!source||!!error} kind="primary" onClick={()=>{edit(t=>{if(e)t.expenses[t.expenses.findIndex(u=>u.id===v.id)]=v;else t.expenses.unshift(v)});close()}}>저장</Btn>}>
+ const diff=source?source.available-sum([...r.expenses,...(r.reservations||[])].filter(x=>x.source===v.source&&x.id!==v.id),x=>x.amount)-v.amount:0
+ return <Modal title={paying?'실제 결제 확인':pending?'결제 예정':e?'지출 수정':'지출 추가'} actions={<Btn disabled={busy||!v.date||!v.amount||!source||!!error} kind="primary" onClick={()=>{edit(t=>{if(paying)t.reservations=t.reservations.filter(x=>x.id!==v.id)
+ const list=pending?(t.reservations??=[]):t.expenses
+ if(e&&!paying)list[list.findIndex(u=>u.id===v.id)]=v;else list.unshift(v)});close()}}>저장</Btn>}>
  <div className="two">
  <F name="지출일"><Text type="date" v={v.date} set={date=>set({date})}/></F><F name="분류"><Sel options={cats.map((s,i)=>[i,s])} number v={v.cat} set={cat=>set({cat,source:''})}/></F>
  <F name="사용 재원"><Sel v={v.source} options={[['','재원 선택'],...valid.map(s=>[s.id,s.name])]} set={source=>set({source})}/></F>
@@ -636,7 +659,7 @@ function Expense({e}){
  </div>{v.file&&<div className="row"><Paperclip size={16}/>{v.file.name}<Icon i={X} title="영수증 제거" onClick={()=>{set({file:null});E('')}}/></div>}
  {error&&<Tip warn>{error}</Tip>}
  {!valid.length&&<Tip warn>이 항목에 사용할 수 있는 확정 재원을 예산 설계에서 추가하세요.</Tip>}
- {source&&<Tip warn={diff<0}>지출 후 재원 잔액 {won(diff)}</Tip>}
+ {source&&<Tip warn={diff<0}>결제 예정 포함 재원 잔액 {won(diff)}</Tip>}
  </Modal>
 }
 
@@ -644,16 +667,19 @@ function Documents(){
  const {p,r,c,copy}=useApp()
  const [anon,A]=useState(false),[k,K]=useState(0),[key,D]=useState('budget'),[student,S]=useState(c.students[0]?.id||'')
  const list=useMemo(()=>reports(p,r,c,anon,student),[p,r,c,anon,student])
+ const [fileNames,SetFileNames]=useState(false),[working,Working]=useState(false)
  if(c.invalid)return <Panel title="문서 출력 보류"><Tip warn>미확보 객실 또는 경비 대상이 남아 있습니다. 위의 확인 버튼에서 조건을 수정하세요.</Tip></Panel>
  const doc=list.find(x=>x.key===key)||list[0]
+ const names=fileNames,Names=SetFileNames,busy=working,Busy=Working
  const name=anon?'수영부_익명':p.name+'_'+r.label
- const excel=all=>download(exportExcel(all?list:[doc],!!k),name+'_'+(all?'전체':doc.name)+'.xlsx')
+ const excel=all=>download(exportExcel(all?list:[doc],!!k),name+'_'+(!all&&doc.key==='parent'?familyFile(p,r,c,student,names):(all?'전체':doc.name)+'.xlsx'))
  return <>
  <Panel title="문서 설정" className="controls" action={<Tick v={anon} set={v=>{A(v);D('budget')}}>익명 예산표만 보기</Tick>}>
  <div className="toolbar"><div className="row flex"><Sel options={list.map(d=>[d.key,d.name])} v={doc.key} set={D} aria-label="문서 종류"/>
- {doc.key==='parent'&&<Sel options={c.students.map(x=>[x.id,x.name])} v={student} set={S} aria-label="안내 대상"/>}
+ {doc.key==='parent'&&<Sel options={c.students.map((x,i)=>[x.id,String(i+1).padStart(3,'0')+' · '+x.name])} v={student} set={S} aria-label="안내 대상"/>}
  <Seg list={['원','천 원']} v={k} set={K}/></div>
  <Btn icon={FileSpreadsheet} kind="light" onClick={()=>excel(true)}>전체 엑셀</Btn></div>
+ {doc.key==='parent'&&<div className="toolbar"><Tick v={names} set={Names}>파일명에 학생 이름 포함</Tick><Btn disabled={busy||!c.students.length} onClick={async()=>{Busy(true);try{download(await familyArchive(p,r,c,k,names),name+'_개인별_안내.zip')}finally{Busy(false)}}}>학생별 엑셀 ZIP</Btn><p>압축 파일에는 전원 자료가 있으므로 각 가정에 해당 학생 파일만 전달하세요.</p></div>}
  <div className="toolbar"><p>{anon?'학교명, 개인명, 거래처, 사용자 지정 문구를 제외한 예산표입니다.':'전체 엑셀에는 명단과 선택 학생의 개인 안내가 포함됩니다. 외부 공유 전 익명 예산표를 선택하세요.'}</p>
  <div className="row"><Btn icon={Copy} onClick={()=>copy(plain(doc,k))}>복사</Btn><Btn icon={Download} onClick={()=>excel(false)}>엑셀</Btn><Btn icon={Printer} kind="primary" onClick={()=>window.print()}>인쇄 · PDF</Btn></div></div>
  </Panel>

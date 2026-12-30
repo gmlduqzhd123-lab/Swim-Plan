@@ -1,10 +1,10 @@
 import {zipSync,strToU8} from 'fflate'
-import {cats,fmt,won,sum,calculate,meals,mealTypes,short,staff} from './engine.mjs'
+import {cats,fmt,won,sum,calculate,meals,mealTypes,short,staff,rideCost} from './engine.mjs'
 export function reports(p,r,c,anon=false,personId=''){
  const docs=[]
  const caption=(anon?'수영부 경비 계획':p.name)+'  ·  '+(anon?r.type:r.label+' '+r.type)+'  ·  '+r.start+' ~ '+r.end+'  ·  학생 '+c.kids.length+'명  ·  인솔 '+c.adults.length+'명'
  function add(key,name,head,rows,notes=''){
-  docs.push({key,name,head,rows,caption,notes:(c.invalid?'일부 객실 미배정으로 잠정 금액입니다. ':'')+(p.demo?'예시 계획입니다. ':'')+(r.estimate?'단가 인하 가정이 포함된 추계액입니다. ':'')+notes})
+  docs.push({key,name,head,rows,caption,notes:(c.invalid?'대상 또는 객실 미확정으로 잠정 금액입니다. ':'')+(p.demo?'예시 계획입니다. ':'')+(r.estimate?'단가 인하 가정이 포함된 추계액입니다. ':'')+notes})
  }
  const budget=[]
  for(const [i,t] of cats.entries()){
@@ -33,7 +33,11 @@ export function reports(p,r,c,anon=false,personId=''){
     budget.push([t,won(rate)+' × '+basis,rate*n])
    }
   }
-  if(i===4&&r.ride)budget.push([t,'차량 등 교통비 총액',r.ride])
+  if(i===1){
+    const extra=sum(c.daily,d=>d.entries[0].paidBreakfast)
+    if(extra)budget.push([t,'비투숙 조식 '+won(r.normal)+' × '+extra+'인분',extra*r.normal])
+   }
+   if(i===4&&rideCost(r))budget.push([t,r.ridePayer||'차량 등 교통비 총액',rideCost(r)])
   for(const l of c.extras.filter(x=>x.cat===i&&x.value))budget.push([anon?t:l.name,l.desc,l.value])
  }
  budget.push(['합계','',c.total])
@@ -47,12 +51,12 @@ export function reports(p,r,c,anon=false,personId=''){
  add('rooms','객실 배정표',['입실일','객실','유형','구분','투숙자','금액'],c.night.flatMap(b=>b.rows.map((v,i)=>[b.date,(i+1)+'호',v.name,v.g||'공실',v.ids.map(k=>names.get(k)).join(', '),v.rate])),r.hotel||'숙소 미입력')
  add('meals','날짜별 식사 계획표',['날짜','구분','유형','식당','인원','금액'],c.daily.flatMap(d=>d.entries.map((m,i)=>[d.date,meals[i]||'간식',i===3?m.kind+'회':mealTypes[m.kind],m.kind?m.shop||r.restaurant:'',m.kind?m.list.length:0,m.total])))
  const phases=p.phases.map(t=>[t.label,t.start+' ~ '+t.end,calculate(p,t)])
- add('phases','차수별 예산 비교표',['차수','기간','학생','확정 예산','예상 지출','미충당액','실제 지출'],[...phases.map(([label,date,x])=>[label+(x.invalid?' *':''),date,x.kids.length,x.budget,x.total,x.gap,x.spent]),['합계','','',...['budget','total','gap','spent'].map(k=>sum(phases,a=>a[2][k]))]],'* 표시는 객실 미배정으로 잠정 합계입니다.')
+ add('phases','차수별 예산 비교표',['차수','기간','학생','확정 예산','예상 지출','미충당액','실제 지출'],[...phases.map(([label,date,x])=>[label+(x.invalid?' *':''),date,x.kids.length,x.budget,x.total,x.gap,x.spent]),['합계','','',...['budget','total','gap','spent'].map(k=>sum(phases,a=>a[2][k]))]],'* 표시는 객실 또는 대상 미확정으로 잠정 합계입니다.')
  add('fund','재원별 예산 분배표',['재원명','항목','배정 금액'],c.sourceRows.flatMap(f=>[...f.amounts.flatMap((v,i)=>v?[[f.name,cats[i],v]]:[]),[f.name,'미사용액',f.available-f.used]]),'확정 예산만 포함합니다.')
  add('actual','실제 지출 정산서',['경비 항목','계획액','실제 지출','차액'],[...cats.flatMap((t,i)=>c.by[i]||c.spentBy[i]?[[t,c.by[i],c.spentBy[i],c.by[i]-c.spentBy[i]]]:[]),['합계',c.total,c.spent,c.total-c.spent]],'확정 예산 잔액 '+won(c.balance))
  add('ledger','지출 내역서',['일자','항목','거래처','재원','메모','지출액'],[...r.expenses.map(e=>[e.date,cats[e.cat],e.shop,p.funds.find(f=>f.id===e.source)?.name||'',e.memo,e.amount]),['합계','','','','',c.spent]])
  const x=c.students.find(x=>x.id===personId)||c.students[0]
- add('parent','학부모 안내용 개인 경비',['선수','구분','금액'],x?[...x.costs.flatMap((v,i)=>v?[[x.name,cats[i],v]]:[]),[x.name,'총 소요액',x.total],[x.name,'예상 지원액',x.aid],[x.name,'미충당액',x.due],[x.name,'학부모 예상 부담액',r.family?x.family:'미정']]:[],'예산 검토용입니다. 실제 납부 금액은 학교의 별도 안내를 확인해 주세요.')
+ add('parent','학부모 안내용 개인 경비',['선수','구분','금액'],x?[...x.costs.flatMap((v,i)=>v?[[x.name,cats[i],v]]:[]),[x.name,'총 소요액',x.total],[x.name,'예상 지원액',x.aid],[x.name,'미충당액',x.due],...(x.direct?[[x.name,'별도 교통비 (소요액 외)',x.direct]]:[]),[x.name,'학부모 예상 부담액',r.family?x.family:'미정']]:[],'예산 검토용입니다. 실제 납부 금액은 학교의 별도 안내를 확인해 주세요.')
  add('grant','특별훈련비 지원 요청 자료',['지출 항목','소요액','확정 재원 배정액','추가 필요액'],[...cats.flatMap((t,i)=>c.by[i]?[ [t,c.by[i],c.given[i],c.by[i]-c.given[i]] ]:[]),['합계',c.total,c.payable,c.gap]],'추가 필요액은 확정 예산을 반영한 추계입니다. 신청 중인 재원은 제외했습니다.')
  add('daily','일자별 세부 산출 내역',['항목','내역','금액'],c.lines.map(l=>[cats[l.cat],l.desc,l.amount]))
  return docs
@@ -95,4 +99,17 @@ export function exportExcel(docs,k){
   put('xl/worksheets/sheet'+(i+1)+'.xml','<worksheet xmlns="'+ns+'"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane ySplit="3" topLeftCell="A4" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>'+cols+'</cols><sheetData>'+body+'</sheetData><mergeCells count="3">'+[1,2,rows.length].map(n=>'<mergeCell ref="A'+n+':'+col(d.head.length-1)+n+'"/>').join('')+'</mergeCells><pageSetup paperSize="9" orientation="'+(d.head.length>6?'landscape':'portrait')+'" fitToHeight="0" fitToWidth="1"/></worksheet>')
  })
  return new Blob([zipSync(files)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
+}
+export const familyFile=(p,r,c,student,names=false)=>{
+ const i=c.students.findIndex(x=>x.id===student)
+ const studentName=names?'_'+(c.students[i]?.name||'').replace(/[^가-힣a-zA-Z0-9_-]/g,''):''
+ return '학생'+String(i+1).padStart(3,'0')+studentName+'_개인경비.xlsx'
+}
+export async function familyArchive(p,r,c,k,names){
+ const files={}
+ for(const x of c.students){
+  const paper=reports(p,r,c,false,x.id).find(t=>t.key==='parent')
+  files[familyFile(p,r,c,x.id,names)]=new Uint8Array(await exportExcel([paper],k).arrayBuffer())
+ }
+ return new Blob([zipSync(files,{level:0})],{type:'application/zip'})
 }
