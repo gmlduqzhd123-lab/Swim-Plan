@@ -87,7 +87,7 @@ export function menuAt(r,d){
  const present=i=>((d>0||r.leave<=['08:00','13:00','19:00'][i])&&(d<n||r.back>=['07:00','12:00','18:00'][i]))
  const training=sessionAt(r,d).count>0
  const row=r.menu[d]||{}
- return [0,1,2,3].map(i=>({kind:r.type==='관내훈련'?(i===3&&(r.weekly||!Object.keys(r.menu).length)&&training&&days(r.trainStart,day(r.start,d))%7===0?(r.snacks||1):0):i===3?(training?r.snacks:0):present(i)?(i===0&&r.breakfast&&d?4:1):0,rate:null,shop:'',skip:[],...row[i]}))
+ return [0,1,2,3].map(i=>({kind:r.type==='관내훈련'?(i===3&&(r.weekly||!Object.keys(r.menu).length)&&training&&days(r.trainStart,day(r.start,d))%7===0?(r.weekly?r.snacks:1):0):i===3?(training?r.snacks:0):present(i)?(i===0&&r.breakfast&&d?4:1):0,rate:null,shop:'',skip:[],...row[i]}))
 }
 export function nightRate(t,date,n){
  return t.rate+([5,6].includes(new Date(date+'T12:00:00Z').getUTCDay())?t.weekend:0)+Math.max(0,n-t.beds)*t.extra
@@ -247,6 +247,7 @@ export function cost(p,r){
  const total=sum(by),spentBy=cats.map((_,i)=>sum(r.expenses.filter(e=>e.cat===i),e=>e.amount))
  const spent=sum(spentBy)
  if(!kids.length)warnings.push('참가 학생이 없습니다. 인원이나 참가 상태를 확인하세요.')
+ if(r.ridePayer===payers[4]&&r.rideSupport>r.ride)warnings.push('타 학교 분담액이 차량 견적을 넘습니다. 금액을 확인하세요.')
  if(!by[4]&&r.type!=='관내훈련'&&!r.noRide&&!outsideRide(r))warnings.push('교통비가 미산정 상태입니다. 차량 견적 또는 별도 부담 여부를 확인하세요.')
  if(who.some(x=>x.status==='예정'))warnings.push('참가 예정 인원도 계산에 포함했습니다.')
  if(r.hotelBudget&&by[0]>r.hotelBudget)warnings.push('숙박 예산을 '+won(by[0]-r.hotelBudget)+' 초과했습니다.')

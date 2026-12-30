@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import {readFileSync,mkdirSync} from 'node:fs'
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true})
 const tab=await browser.newPage({viewport:{width:1366,height:900},acceptDownloads:true})
-const url=pathToFileURL('docs/index.html').href
+const deployed=process.argv.includes('--live')
+const url=deployed?'https://gmlduqzhd123-lab.github.io/Swim-Plan/':pathToFileURL('docs/index.html').href
 mkdirSync('test-results',{recursive:true})
 process.chdir('test-results')
 const errors=[],requests=[]
@@ -17,7 +18,13 @@ const shot=async n=>tab.screenshot({path:n+'.png'})
 const down=async (btn,filename)=>{const [f]=await Promise.all([tab.waitForEvent('download'),click(btn)]);await f.saveAs(filename)}
 const width=async label=>{const n=await tab.evaluate(()=>document.documentElement.scrollWidth-innerWidth);if(n>1)errors.push('Overflow '+label+' '+n)}
 try{
-await tab.goto(url);await text('5,765,000');await width('home')
+const response=await tab.goto(url,{timeout:30000})
+if(deployed){
+ assert.equal(response.status(),200)
+ assert((await response.body()).equals(readFileSync('../docs/index.html')),'배포 파일이 로컬 빌드와 다릅니다.')
+ console.log('Verified GitHub Pages',response.status(),url)
+}
+await text('5,765,000');await width('home')
 assert.equal(await tab.locator('input[type=file]:visible').count(),0)
 await shot('home')
 await click('일반식 1회를 특식으로');await text('5,985,000');await click('특식 1회를 일반식으로');await text('5,765,000')
@@ -69,8 +76,27 @@ for(const w of [390,360,768,1120]){
   if(i===4){await click('운영안 비교');await width('options '+w);await click('예산 역산');await width('reverse '+w);await click('견적 비교');await width('quote '+w)}
  }
 }
-assert.deepEqual(requests,[])
+await tab.setViewportSize({width:1370,height:950})
+await page(2);await click('상세');await click('객실 추가');await click('수동 배정 저장')
+await text('5,835,000');await tab.locator('.status .ok').waitFor();await tab.reload();await text('5,835,000')
+await page(2);await click('전체 자동 배정');await label('stock').fill('5')
+await page(6);await text('문서 출력 보류');await page(2);await label('stock').fill('0')
+await page(7);await tab.locator('.dateStrip button').nth(1).click();await label('오전 내용').fill('출발 연습')
+await click('일정표 보기');await text('출발 연습')
+await page(7);await click('계획서·품의서');await click('품의서 보기');await text('오백칠십육만오천원정')
+await page(8);await click('계영 추가');await field('종목명').fill('혼계영');await field('팀 참가비').fill('30000')
+for(let i=1;i<=4;i++)await d.locator('label.tick').nth(i-1).click()
+await click('저장',d);await text('5,795,000원');await click('참가 내역 출력');await down('엑셀','race.xlsx')
+await page(9);await field('연간 총예산',tab.locator('main')).fill('12000000');await text('12,000,000원')
+for(const w of [360,390,768,1120]){
+ await tab.setViewportSize({width:w,height:844})
+ for(const i of [7,8,9]){
+  if(w<=1100)await click('메뉴 열기')
+  await page(i);await width(w+' page '+i)
+ }
+}
+assert(requests.every(r=>deployed&&r===url))
 assert.deepEqual(errors,[])
-console.log('All layouts and offline checks passed')
+console.log('All ten pages and layout checks passed')
 }catch(e){console.error(await tab.locator('body').innerText().then(s=>s.slice(-1000)));await shot('failure');throw e}
 finally{await browser.close()}
