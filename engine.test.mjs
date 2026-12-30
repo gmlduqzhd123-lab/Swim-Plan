@@ -207,3 +207,22 @@ test('기안 금액과 일정 연동',async()=>{
  assert.match(plain(docs.find(x=>x.key==='plan'),false),/접영 집중/)
  assert(plain(docs.find(x=>x.key==='request'),false).includes(hangulMoney(c.total)))
 })
+test('개인전·계영·이동은 한 번씩 집계하고 대회일 변경 충돌 감지',()=>{
+ const p=initial(false,'수영대회',4,0),r=active(p);const ids=p.roster.map(x=>x.id)
+ r.entries=['개인전','계영','경기장 이동'].map((kind,i)=>({kind,id:E.id(),title:kind,offset:2,ids,rate:[12000,30000,90000][i]}))
+ const c=calculate(p)
+ assert.equal(c.by[9],78000);assert.equal(c.by[4],90000)
+ assert.equal(E.raceSummary(r,c)[0].individual,1);verify(c)
+ assert.equal(sum(reports(p,r,c)[0].rows.slice(0,-1),row=>row[2]),c.total)
+ r.people[ids[0]].to=1;assert(calculate(p).eventIssue)
+})
+test('연간 집계와 연도 경계, 과다 계산 방지',async()=>{
+ const {season}=await import('./season.mjs')
+ const p=initial(false,'훈련',4,0),r=active(p)
+ changeDates(r,'2027-02-24','2027-03-02');p.funds[0].amount=5000000
+ const db={plans:[p],annual:{'2026-3':10000000}}
+ r.expenses=[{cat:1,source:p.funds[0].id,amount:290000}];r.reservations=[{cat:1,source:p.funds[0].id,amount:10000}]
+ const a=season(db,2026,3);assert.equal(a.available,9700000);assert.equal(a.budget,10000000);assert.equal(a.assigned,5000000)
+ assert.equal(season(db,2027,3).used.length,0)
+ r.inSeason=false;assert.equal(season(db,2026,3).spent,0)
+})

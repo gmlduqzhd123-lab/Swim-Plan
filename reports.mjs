@@ -1,6 +1,6 @@
 import {teacherDocs} from './teacher.mjs'
 import {zipSync,strToU8} from 'fflate'
-import {cats,fmt,won,sum,calculate,meals,mealTypes,short,staff,rideCost} from './engine.mjs'
+import {cats,fmt,won,sum,calculate,meals,mealTypes,short,staff,rideCost,day,raceSummary} from './engine.mjs'
 export function reports(p,r,c,anon=false,personId=''){
  const docs=[]
  const caption=(anon?'수영부 경비 계획':p.name)+'  ·  '+(anon?r.type:r.label+' '+r.type)+'  ·  '+r.start+' ~ '+r.end+'  ·  학생 '+c.kids.length+'명  ·  인솔 '+c.adults.length+'명'
@@ -59,11 +59,15 @@ export function reports(p,r,c,anon=false,personId=''){
  const x=c.students.find(x=>x.id===personId)||c.students[0]
  add('parent','학부모 안내용 개인 경비',['선수','구분','금액'],x?[...x.costs.flatMap((v,i)=>v?[[x.name,cats[i],v]]:[]),[x.name,'총 소요액',x.total],[x.name,'예상 지원액',x.aid],[x.name,'미충당액',x.due],...(x.direct?[[x.name,'별도 교통비 (소요액 외)',x.direct]]:[]),[x.name,'학부모 예상 부담액',r.family?x.family:'미정']]:[],'예산 검토용입니다. 실제 납부 금액은 학교의 별도 안내를 확인해 주세요.')
  add('grant','특별훈련비 지원 요청 자료',['지출 항목','소요액','확정 재원 배정액','추가 필요액'],[...cats.flatMap((t,i)=>c.by[i]?[ [t,c.by[i],c.given[i],c.by[i]-c.given[i]] ]:[]),['합계',c.total,c.payable,c.gap]],'추가 필요액은 확정 예산을 반영한 추계입니다. 신청 중인 재원은 제외했습니다.')
+ if(c.events.length){
+  add('race','대회 참가 및 이동 내역',['날짜','종목·이동','구분','명단','산출 근거','금액'],c.events.map(v=>[day(r.start,v.event.offset),v.event.title,v.event.kind,v.targets.map(x=>x.name).join(', '),v.issue||v.desc,v.value]),'개인전은 선수별, 계영은 팀별, 차량은 이동 건별로 계산합니다.')
+  add('racePeople','선수별 출전표',['이름','개인전','계영','출전일','종목'],raceSummary(r,c).map(x=>[x.x.name,x.individual,x.relays,x.dates.map(d=>day(r.start,d)).join(', '),x.rows.map(t=>t.event.title).join(', ')]))
+ }
  for(const args of teacherDocs(p,r,c,budget))add(...args)
  add('daily','일자별 세부 산출 내역',['항목','내역','금액'],c.lines.map(l=>[cats[l.cat],l.desc,l.amount]))
  return docs
 }
-const moneyCols=['금액','숙박','식비','특식','간식','기타','총액','지원','미충당','계획액','차액','확정 예산','예상 지출','미충당액','실제 지출','배정 금액','지출액','소요액','확정 재원 배정액','추가 필요액']
+const moneyCols=['예약액','금액','숙박','식비','특식','간식','기타','총액','지원','미충당','계획액','차액','확정 예산','예상 지출','미충당액','실제 지출','배정 금액','지출액','소요액','확정 재원 배정액','추가 필요액']
 export const monetary=h=>moneyCols.includes(h)
 export const convert=(doc,k)=>doc.rows.map(row=>row.map((v,i)=>typeof v==='number'&&k&&monetary(doc.head[i])?v/1000:v))
 export const show=v=>typeof v==='number'?v.toLocaleString('ko-KR',{maximumFractionDigits:3}):v

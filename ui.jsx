@@ -2,14 +2,15 @@ import React,{useState,useMemo,useEffect,useRef,useContext,createContext} from '
 import {createRoot} from 'react-dom/client'
 import {produce} from 'immer'
 import {LayoutDashboard,Users,Hotel,Calculator,Wallet,ReceiptText,Files,ChevronDown,ChevronRight,ChevronLeft,Plus,Minus,Undo2,CloudCheck,Database,HelpCircle,CalendarDays,MapPin,Pencil,ArrowRight,ArrowUpRight,Download,Upload,Copy,Trash2,X,Check,FileText,CircleAlert,UserPlus,Settings2,ArrowRightLeft,Utensils,Bus,Lock,LockOpen,Coins,HandCoins,UserRound,ChartPie,ArrowDownToLine,Save,ClipboardList,ClipboardPaste,Printer,FileSpreadsheet,CheckCircle2,AlertTriangle,Phone,Menu,FolderOpen,Scale,RefreshCw,SlidersHorizontal,Info,Eye,Table2,FolderPlus,CalendarRange,ChevronUp,LifeBuoy,BedDouble,RotateCcw,Landmark,Filter,ChartNoAxesCombined,ArrowDown,Paperclip,BadgeCheck,Ticket} from 'lucide-react'
-import {id,fmt,won,sum,clamp,day,today,days,short,cats,colors,modes,meals,mealTypes,split,person,participant,roomType,item,fund,phase,initial,active,addPerson,changeDates,group,staff,members,menuAt,nightRate,roomsFor,cost,allocate,sourcesFor,calculate,changeGuests,compareGuests,adjustMeal,propose,reverse,mergeRoster,identity,setEventDefaults,sessionAt,payers,rideCost,outsideRide,cashflow,priceReview} from './engine.mjs'
+import {id,fmt,won,sum,clamp,day,today,days,short,cats,colors,modes,meals,mealTypes,split,person,participant,roomType,item,fund,phase,initial,active,addPerson,changeDates,group,staff,members,menuAt,nightRate,roomsFor,cost,allocate,sourcesFor,calculate,changeGuests,compareGuests,adjustMeal,propose,reverse,mergeRoster,identity,setEventDefaults,sessionAt,payers,rideCost,outsideRide,cashflow,priceReview,raceSummary} from './engine.mjs'
 import {read,save,download,backup,restore,snapshots,clearSnapshots,validate} from './store.mjs'
 import {reports,exportExcel,plain,convert,show,familyFile,familyArchive} from './reports.mjs'
 import {agenda,docDefaults,hangulMoney} from './teacher.mjs'
+import {seasonOf,season} from './season.mjs'
 import Pool from './pool.jsx'
 
-const nav=['종합 현황','참가자 관리','숙박·식사','경비 계산','예산 설계','지출 정산','문서 출력','일정·기안']
-const icons=[LayoutDashboard,Users,Hotel,Calculator,Wallet,ReceiptText,Files,CalendarRange]
+const nav=['종합 현황','참가자 관리','숙박·식사','경비 계산','예산 설계','지출 정산','문서 출력','일정·기안','대회 관리','연간 예산']
+const icons=[LayoutDashboard,Users,Hotel,Calculator,Wallet,ReceiptText,Files,CalendarRange,Ticket,ChartNoAxesCombined]
 const types=['전지훈련','전국대회','지역대회','관내훈련']
 const roles=['학생','감독교사','코치','인솔자']
 const Ctx=createContext(null),useApp=()=>useContext(Ctx)
@@ -90,7 +91,7 @@ function App({data,failed,recovered,damaged}){
  const choosePhase=k=>{commit(a=>{a.selected=k},true);close();window.scrollTo(0,0)}
  async function copy(text){try{await navigator.clipboard.writeText(text);notify('클립보드에 복사했습니다.')}catch{open(<Modal title="내용 복사"><textarea rows={14} readOnly value={text} onFocus={e=>e.target.select()}/></Modal>)}}
  const ctx={p,r,c,db,saved,commit,edit,open,close,go,notify,copy,sub,setSub,choosePhase}
- const Pages=[Home,Participants,Lodging,Costs,Budget,Spending,Documents,Teacher], Page=Pages[page]
+ const Pages=[Home,Participants,Lodging,Costs,Budget,Spending,Documents,Teacher,Races,Annual], Page=Pages[page]
  const current=!!history.current.length
  return <Ctx.Provider value={ctx}>
  <div className={'shell '+(drawer?'open':'')}>
@@ -106,7 +107,7 @@ function App({data,failed,recovered,damaged}){
  const file=e.target.files[0];e.target.value='';if(!file)return
  try{
   const loaded=restore(await file.text())
-  open(<Confirm title="계획 복원" text="복원" kind="primary" action={()=>{commit((a,b,d)=>{d.plans.push(...loaded);d.id=loaded[0].id});go(0)}}>기존 자료를 유지하고 백업에서 계획 {loaded.length}개를 새로 추가합니다.</Confirm>)
+  open(<Confirm title="계획 복원" text="복원" kind="primary" action={()=>{commit((a,b,d)=>{d.plans.push(...loaded);d.id=loaded[0].id;d.annual={...loaded.annual,...d.annual}});go(0)}}>기존 자료를 유지하고 백업에서 계획 {loaded.length}개를 새로 추가합니다.</Confirm>)
  }catch{notify('올바른 스윔플랜 백업 파일을 선택해 주세요.')}
  }}/>
  <main><div className="wrap">
@@ -117,7 +118,7 @@ function App({data,failed,recovered,damaged}){
  {damaged&&<Tip warn>원본을 보호하기 위해 저장을 중단했습니다. <button onClick={()=>backup(damaged)}>기존 원본 내려받기</button></Tip>}
  {saved==='error'&&<Tip warn>기기에 자동 저장할 수 없습니다. 창을 닫기 전에 백업 파일을 내려받으세요. <button onClick={()=>backup(db)}>백업</button></Tip>}
  {page!==0&&<div className="pagebar"><button onClick={()=>open(<EditPhase/>)}><Pencil size={14}/>{p.name} · {r.label}</button><span>학생 {c.kids.length}명</span><span>{r.type==='관내훈련'?'':c.n+'박 '}{c.n+1}일</span><strong className="push">{c.invalid?'객실 확인 필요':'예상 '+won(c.total)}</strong><span className={c.gap?'red':'green'}>{c.invalid?'산출 보류':c.gap?'부족 '+won(c.gap):'잔여 '+won(c.unused)}</span></div>}
- {c.invalid&&<Tip warn>{c.unresolved?'대상을 다시 지정할 경비가 있습니다.':'미확보 객실이 포함된 잠정 추계입니다.'} 문서 확정 및 출력이 제한됩니다. <button onClick={()=>go(c.unresolved?3:2)}>{c.unresolved?'경비 확인':'객실 확인'}</button></Tip>}
+ {c.invalid&&<Tip warn>{c.eventIssue?'참가 기간이나 출전 명단을 다시 확인할 종목이 있습니다.':c.unresolved?'대상을 다시 지정할 경비가 있습니다.':'미확보 객실이 포함된 잠정 추계입니다.'} 문서 확정 및 출력이 제한됩니다. <button onClick={()=>go(c.eventIssue?8:c.unresolved?3:2)}>{c.eventIssue?'종목 확인':c.unresolved?'경비 확인':'객실 확인'}</button></Tip>}
  {r.estimate&&<Tip warn>단가 인하를 가정한 계획입니다. 숙소와 식당의 견적을 확인하세요. <button onClick={()=>open(<Confirm title="견적을 확인하셨나요?" text="확인 완료" kind="primary" action={()=>edit(v=>{v.estimate=false})}>단가 협의가 끝났다면 가정 표시를 해제합니다.</Confirm>)}>견적 확인 처리</button></Tip>}
  <Page key={p.id+r.id+page}/>
  </div></main>
@@ -131,7 +132,7 @@ function Backup({files}){
  return <Modal title="백업 및 복원"><Tip>모든 계획, 명단, 지출과 영수증을 JSON 파일 하나에 저장합니다. 개인정보가 포함되므로 안전한 곳에 보관하세요.</Tip><div className="two"><Btn kind="primary" icon={Download} onClick={()=>backup(db)}>전체 백업 저장</Btn><Btn icon={Upload} onClick={()=>files.current.click()}>백업 파일 불러오기</Btn></div><p>이 기기에서 같은 브라우저와 파일 경로를 이용하세요. 파일을 이동하거나 브라우저 데이터를 지우기 전에 백업하세요. 복원은 기존 계획을 유지합니다. 큰 변경이나 지출 입력 뒤에는 파일 백업을 권장합니다.</p>
  <div className="rule"/><h3>이 기기의 최근 저장본</h3>
  <p>최대 5개를 보관합니다. 삭제한 자료와 증빙도 포함될 수 있어 공용 기기에서는 기록도 지워 주세요.</p>
- {versions.map((x,i)=><div className="listItem" key={i}><div><b>{x.data.plans.find(t=>t.id===x.data.id)?.name}</b><p>{new Date(x.at).toLocaleString('ko-KR')} · 계획 {x.data.plans.length}개</p></div><Btn onClick={()=>backup(x.data)}>파일 저장</Btn><Btn onClick={()=>open(<Confirm title="저장본 복구" text="사본 복구" kind="primary" action={()=>{const list=restore(JSON.stringify({plans:x.data.plans,schema:1,activeId:x.data.id}));commit((a,b,q)=>{q.plans.push(...list);q.id=list[0].id});go(0)}}>기존 계획을 유지하고 선택한 저장본의 모든 계획을 복원합니다.</Confirm>)}>복구</Btn></div>)}
+ {versions.map((x,i)=><div className="listItem" key={i}><div><b>{x.data.plans.find(t=>t.id===x.data.id)?.name}</b><p>{new Date(x.at).toLocaleString('ko-KR')} · 계획 {x.data.plans.length}개</p></div><Btn onClick={()=>backup(x.data)}>파일 저장</Btn><Btn onClick={()=>open(<Confirm title="저장본 복구" text="사본 복구" kind="primary" action={()=>{const list=restore(JSON.stringify({plans:x.data.plans,schema:1,activeId:x.data.id,annual:x.data.annual}));commit((a,b,q)=>{q.plans.push(...list);q.id=list[0].id;q.annual={...list.annual,...q.annual}});go(0)}}>기존 계획을 유지하고 선택한 저장본의 모든 계획을 복원합니다.</Confirm>)}>복구</Btn></div>)}
  {versions.length>0&&<Btn onClick={()=>open(<Confirm title="자동 저장 기록 삭제" action={()=>clearSnapshots().then(()=>notify('이전 저장본을 삭제했습니다.'))}>현재 계획은 유지하고 이 기기에 보관한 이전 저장본을 지웁니다.</Confirm>)}>이전 저장본 지우기</Btn>}
  </Modal>
 }
@@ -143,6 +144,7 @@ function Guide(){
  ['예산 잡기','경비 계산에서 단가와 항목을 확인하세요. 차수 전용 지원금 또는 공통 재원을 입력하고 예산 설계에서 조건별 제안과 한도를 비교하세요.'],
  ['정산과 출력','실제 지출은 계획액과 구분해서 기록합니다. 문서 출력에서 엑셀로 저장하거나 인쇄 창에서 PDF로 저장할 수 있습니다.'],
  ['일정·기안','오전·오후 훈련과 식사 일정을 편집한 뒤 계획서·품의서에서 학교명과 붙임을 확인하세요. 초안은 문서 출력에서 복사·저장할 수 있습니다.'],
+ ['대회와 연간 예산','개인전·계영과 경기장 이동 비용을 등록하세요. 연간 예산은 이 브라우저에 저장된 행사를 기준으로 집계합니다. 복사·복원한 계획은 포함 여부를 확인하세요.'],
  ['자료 보관','공용 PC에서는 사용 후 계획을 삭제하고 창을 닫으세요. 자동 저장은 이 브라우저에서만 작동합니다. 장치 변경 전 백업을 권장합니다.']
  ].map(([t,desc],i)=><div key={t}><b>{i+1}. {t}</b><p>{desc}</p></div>)}</div></Modal>
 }
@@ -176,7 +178,7 @@ function PlanList(){
  const {db,p,open,commit,go,choosePhase}=useApp()
  return <Modal title="계획 관리" actions={<><Btn onClick={()=>{commit((a,r,d)=>{const s=initial();d.plans.push(s);d.id=s.id});go(0)}}>예시 불러오기</Btn><Btn kind="primary" icon={Plus} onClick={()=>open(<NewPlan/>)}>새 계획</Btn></>}>
  {db.plans.map(x=><div key={x.id} className="listItem"><button className="itemName" onClick={()=>{commit((a,b,d)=>{d.id=x.id},true);go(0)}}><b>{x.name} {x.id===p.id&&<Tag>선택됨</Tag>}</b><p>{x.phases.length}개 차수 · 명단 {x.roster.length}명</p></button>
- <Icon i={Copy} title="계획 복제" onClick={()=>{const y=structuredClone(x);y.id=id();y.name+=' (복사)';y.demo=false;y.phases.forEach(r=>{r.expenses=[];r.reservations=[]});commit((a,b,d)=>{d.plans.push(y);d.id=y.id});go(0)}}/>
+ <Icon i={Copy} title="계획 복제" onClick={()=>{const y=structuredClone(x);y.id=id();y.name+=' (복사)';y.demo=false;y.scenario=true;y.phases.forEach(r=>{r.expenses=[];r.reservations=[];r.inSeason=false});commit((a,b,d)=>{d.plans.push(y);d.id=y.id});go(0)}}/>
  <Icon i={Trash2} title="계획 삭제" onClick={()=>open(<Confirm action={()=>{commit((a,r,d)=>{d.plans=d.plans.filter(t=>t.id!==x.id);if(!d.plans.length)d.plans=[initial(false,'새 훈련 계획',0,0)];if(d.id===x.id)d.id=d.plans[0].id});go(0)}}>‘{x.name}’의 모든 차수와 명단, 지출을 삭제합니다.</Confirm>)}/></div>)}
  <p>계획을 복제할 때 지출 내역과 영수증은 제외됩니다.</p>
  <div className="rule"/><h3>현재 계획의 차수</h3>
@@ -189,7 +191,7 @@ function EditPhase({add=false,target}){
  const [v,set]=useState(()=>{
   if(!add)return structuredClone(target||r)
   const x=structuredClone(r)
-  Object.assign(x,{id:id(),label:(p.phases.length+1)+'차',expenses:[],reservations:[],manual:{},share:0,quotes:[]})
+  Object.assign(x,{id:id(),label:(p.phases.length+1)+'차',expenses:[],reservations:[],entries:[],inSeason:!p.demo&&!p.scenario,manual:{},share:0,quotes:[]})
   changeDates(x,day(r.end,1),day(r.end,1+days(r.start,r.end)))
   return x
  })
@@ -254,7 +256,7 @@ function Home(){
  <div><span className={'circle '+color}><I size={18}/></span>{t}<ChevronRight size={16} className="push"/></div>
  <strong className={color==='coral'?'red':color==='mint'?'green':''}>{c.invalid&&t!=='확정 예산'&&t!=='예상 지출'?'산출 보류':<>{fmt(v)}<small>원{c.invalid&&t==='예상 지출'?' (추계)':''}</small></>}</strong>
  </button>)}</div>
- <div className="workLinks"><button onClick={()=>go(7)}><CalendarRange/>일정·기안<ChevronRight/></button></div>
+ <div className="workLinks"><button onClick={()=>go(7)}><CalendarRange/>일정·기안<ChevronRight/></button><button onClick={()=>go(8)}><Ticket/>대회 관리<ChevronRight/></button><button onClick={()=>go(9)}><ChartNoAxesCombined/>연간 예산<ChevronRight/></button></div>
  <div className="gridDash">
  <Panel title="항목별 예상 경비" action={<button className="link" onClick={()=>go(3)}>상세 보기 <ChevronRight/></button>}>
  <div className="chartFlex">
@@ -508,6 +510,8 @@ function Costs(){
  })}</Table>
  <div className="summary">기본 경비 {won(c.total-sum(c.extras,x=>x.value))} · 세부 항목 {won(sum(c.extras,x=>x.value))}<b>합계 {won(c.total)}</b></div>
  </Panel>
+ {c.events.length>0&&<Panel title="대회 참가 및 이동 경비" action={<Btn onClick={()=>go(8)}>대회 관리</Btn>}>
+ {c.events.map(v=><div key={v.event.id} className="listItem"><b>{v.event.title}</b><span>{v.issue||v.desc}</span><b className="push">{won(v.value)}</b></div>)}</Panel>}
  <Panel title="참가자별 경비" action={<Btn icon={ArrowRight} onClick={()=>go(1,1)}>배분 상세</Btn>}>
  <div className="tags"><Tag>학생 {won(sum(c.students,x=>x.total))}</Tag><Tag color="gray">인솔자 {won(sum(c.people.filter(x=>staff(x)&&x.id!=='unassigned'),x=>x.total))}</Tag><Tag color="gray">미배분 {won(c.people.find(x=>x.id==='unassigned')?.total)}</Tag></div>
  </Panel>
@@ -685,7 +689,7 @@ function Documents(){
  const [anon,A]=useState(false),[k,K]=useState(0),[key,D]=useState(typeof sub==='string'?sub:'budget'),[student,S]=useState(c.students[0]?.id||'')
  const list=useMemo(()=>reports(p,r,c,anon,student),[p,r,c,anon,student])
  const [fileNames,SetFileNames]=useState(false),[working,Working]=useState(false)
- if(c.invalid)return <Panel title="문서 출력 보류"><Tip warn>미확보 객실 또는 경비 대상이 남아 있습니다. 위의 확인 버튼에서 조건을 수정하세요.</Tip></Panel>
+ if(c.invalid)return <Panel title="문서 출력 보류"><Tip warn>미확보 객실이나 미확정 경비·출전 대상이 남아 있습니다. 위의 확인 버튼에서 조건을 수정하세요.</Tip></Panel>
  const doc=list.find(x=>x.key===key)||list[0]
  const names=fileNames,Names=SetFileNames,busy=working,Busy=Working
  const name=anon?'수영부_익명':p.name+'_'+r.label
@@ -821,3 +825,89 @@ function Teacher(){
  </>}
  </>
 }
+function Races(){
+ const {p,r,c,edit,go,open}=useApp()
+ const entries=r.entries||[],students=raceSummary(r,c)
+ const fees=sum(c.events.filter(v=>v.cat===9),v=>v.value),ride=sum(c.events.filter(v=>v.cat===4),v=>v.value)
+ return <>
+ <Panel title="종목별 출전 등록" sub="개인전은 선수 한 명당, 계영은 4인 한 팀당, 경기장 이동은 차량 한 건당 단가입니다. 이미 입력한 참가비·차량비와 중복되지 않게 확인하세요.">
+ <div className="toolbar"><div className="row">{['개인전','계영','경기장 이동'].map((k,i)=><Btn key={k} icon={Plus} kind={i?'light':'primary'} onClick={()=>open(<RaceEditor kind={k}/>)}>{k} 추가</Btn>)}</div><Btn onClick={()=>open(<FundModal/>)}>대회 지원금 추가</Btn></div>
+ <div className="summary">참가비 {won(fees)} · 경기장 이동 {won(ride)}<b>합계 {won(fees+ride)}</b></div>
+ {entries.length?<Table cards cols={['종목·이동','일정','구분','참가자','계산','금액','관리']}>{c.events.map(({event:e,value,desc,targets,issue})=><tr key={e.id}>
+ <td><b>{e.title}</b><p>{e.venue}</p></td><td>{short(day(r.start,e.offset))} {e.time}</td><td>{e.kind}</td><td>{targets.map(x=>x.name).join(', ')}</td>
+ <td className={issue?'red':''}>{issue||desc}</td><td>{won(value)}</td><td>
+ <Icon i={Pencil} title="종목 수정" onClick={()=>open(<RaceEditor original={e} kind={e.kind}/>)}/>
+ <Icon i={Trash2} title="종목 삭제" onClick={()=>open(<Confirm action={()=>edit(t=>{t.entries=t.entries.filter(z=>z.id!==e.id)})}>{e.title} 경비와 일정을 삭제합니다.</Confirm>)}/></td>
+ </tr>)}</Table>:<Empty>첫 종목을 추가하면 참가비가 경비 계산과 개인별 내역에 반영됩니다.</Empty>}
+ <div className="row"><Btn onClick={()=>go(4)}>재원별 배분</Btn><Btn disabled={!entries.length||c.invalid} onClick={()=>go(6,'race')}>참가 내역 출력</Btn><Btn disabled={!entries.length||c.invalid} onClick={()=>go(6,'racePeople')}>출전표 출력</Btn></div>
+ </Panel>
+ <Panel title="선수별 출전·체류" sub="출전일에 맞춰 합류·복귀일을 조정하면 숙박비와 식사 인원이 갱신됩니다. 이동일과 개별 식사 여부는 따로 확인하세요." action={<Btn onClick={()=>go(1)}>명단 관리</Btn>}>
+ <Table cards cols={['선수','개인전','계영','출전일','참가 기간','관리']}>{students.map(({x,individual,relays,dates})=><tr key={x.id}><td>{x.name}</td><td>{individual}종목</td><td>{relays}팀</td><td>{dates.map(d=>short(day(r.start,d))).join(', ')||'—'}</td><td>{short(day(r.start,x.from))} ~ {short(day(r.start,x.to))}</td>
+ <td><Btn onClick={()=>open(<PersonModal x={p.roster.find(y=>y.id===x.id)}/>)}>체류 수정</Btn></td></tr>)}</Table>
+ </Panel>
+ </>
+}
+
+function RaceEditor({kind,original}){
+ const {r,c,edit,close}=useApp()
+ const travel=kind==='경기장 이동',relay=kind==='계영'
+ const [v,V]=useState(original||{id:id(),kind,title:'',offset:Math.max(0,days(r.start,r.trainStart)),time:travel?'08:00':'10:00',rate:0,ids:[],venue:r.site})
+ const patch=o=>V({...v,...o})
+ const roster=travel?c.who:c.kids
+ const eligible=roster.filter(x=>x.from<=v.offset&&x.to>=v.offset&&(!travel||x.ride))
+ const lost=v.ids.filter(k=>!eligible.some(x=>x.id===k))
+ const valid=v.title.trim()&&v.time&&v.offset<=c.n&&!lost.length&&(relay?v.ids.length===4:v.ids.length>0)
+ return <Modal title={kind+(original?' 수정':' 추가')} actions={<Btn kind="primary" disabled={!valid} onClick={()=>{
+  edit(t=>{t.entries??=[];if(original)t.entries[t.entries.findIndex(z=>z.id===v.id)]=v;else t.entries.push(v)})
+  close()
+ }}>저장</Btn>}>
+ <div className="two"><F name={travel?'이동 구간':'종목명 또는 팀명'} wide><Text v={v.title} placeholder={travel?'숙소 → 경기장':relay?'혼계영 200m A팀':'자유형 50m'} set={title=>patch({title})}/></F>
+ <F name="예정일"><Sel number v={v.offset} options={c.daily.map(({date},d)=>[d,date])} set={offset=>patch({offset})}/></F>
+ <F name="시각"><Text type="time" v={v.time} set={time=>patch({time})}/></F>
+ <F name={travel?'차량 총액':relay?'팀 참가비':'개인 참가비'}><Num unit="원" v={v.rate} set={rate=>patch({rate})}/></F>
+ <F name="경기장"><Text v={v.venue} set={venue=>patch({venue})}/></F></div>
+ <div className="toolbar"><b>{travel?'탑승자':'출전 선수'} {v.ids.length}명{relay?' / 4명':''}</b><button className="textLink" onClick={()=>patch({ids:relay||v.ids.length?[]:eligible.map(x=>x.id)})}>{relay||v.ids.length?'선택 해제':'모두 선택'}</button></div>
+ <div className="three">{roster.map(x=><Tick key={x.id} v={v.ids.includes(x.id)} disabled={!eligible.includes(x)&&!v.ids.includes(x.id)} set={on=>patch({ids:on?[...v.ids,x.id]:v.ids.filter(k=>k!==x.id)})}>{x.name} · {x.school}</Tick>)}</div>
+ {(!eligible.length||lost.length>0||v.offset>c.n)&&<Tip warn>날짜와 참가 조건에 맞는 선수를 다시 선택하세요. {lost.length>0&&<button onClick={()=>patch({ids:v.ids.filter(k=>!lost.includes(k))})}>제외 대상 정리</button>}</Tip>}
+ <div className="summary">예상 경비 <b>{won(v.rate*(travel||relay?1:v.ids.length))}</b></div>
+ </Modal>
+}
+function Annual(){
+ const {db,r,commit,go,copy,open}=useApp()
+ const [month,M]=useState(3),[year,Y]=useState(()=>seasonOf(r.start)),[show,S]=useState(false)
+ const a=useMemo(()=>season(db,year,month),[db,year,month])
+ const years=Array.from(new Set([year-1,year,year+1,seasonOf(today(),month),...db.plans.flatMap(p=>p.phases.map(v=>seasonOf(v.start,month)))])).sort((x,y)=>y-x)
+ const available=a.budget-a.forecast
+ const printDisabled=a.pending||!a.used.length
+ const link=(p,v)=>{commit((q,t,s)=>{s.id=p.id;s.plans.find(y=>y.id===p.id).selected=v.id},true);go(0)}
+ const update=(p,r,on)=>commit((q,t,s)=>{s.plans.find(v=>v.id===p.id).phases.find(z=>z.id===r.id).inSeason=on})
+ const records=a.docs[0]
+ return <>
+ <Panel title="연간 수영부 예산" sub="이 브라우저의 모든 계획을 차수 시작일 기준으로 집계합니다. 예시와 비교용 사본은 직접 선택해 포함할 수 있습니다." action={<Btn icon={Plus} onClick={()=>open(<NewPlan/>)}>행사 만들기</Btn>}>
+ <div className="three">
+ <F name="집계 연도"><Sel number v={year} set={Y} options={years.map(y=>[y,y+'년'])}/></F>
+ <F name="시작 월"><Sel number v={month} set={M} options={Array.from({length:12},(_,i)=>[i+1,(i+1)+'월'])}/></F>
+ <F name="연간 총예산 (0은 차수 확정액 합산)"><Num v={a.cap} max={99999999999} unit="원" set={n=>commit((p,r,d)=>{d.annual??={};d.annual[a.key]=n})}/></F>
+ </div>
+ <div className="yearBar"><div><span>{a.caption}</span><h2>{won(a.budget)}</h2></div><div><span>실제 지출률</span><h2>{a.budget?(a.spent/a.budget*100).toFixed(1)+'%':'—'}</h2></div><div className="progress"><div style={{width:Math.min(100,a.spent/Math.max(1,a.budget)*100)+'%'}}/></div></div>
+ <div className="three">{[['예상 지출',a.total],['실제 지출',a.spent],['결제 예정',a.reserved],['지출 후 잔액',a.annualBalance],['예약 차감 후 잔액',a.available],['계획까지 반영한 여유액',available]].map(([name,v])=><div key={name} className="box metric"><span>{name}</span><h2 className={v<0?'red':''}>{won(v)}</h2></div>)}</div>
+ <p>계획 반영 시 각 행사 예상액과 지출·예약 합계 중 큰 금액을 사용합니다. 연간 총예산은 한도이며 각 차수의 확정 재원으로 자동 배정되지 않습니다.</p>
+ {a.pending&&<Tip warn>미확정 항목이 있는 차수를 확인하세요. 합계는 잠정액이며 출력을 보류합니다.</Tip>}
+ {a.gap>0&&<Tip warn>차수별로 추가 확보가 필요한 금액은 총 {won(a.gap)}입니다. 재원별 용도 제한을 확인하세요.</Tip>}
+ {a.cap>0&&a.assigned>a.cap&&<Tip warn>차수별 확정 재원이 연간 총예산을 {won(a.assigned-a.cap)} 초과합니다.</Tip>}
+ </Panel>
+ <Panel title="행사별 집계" sub="체크한 차수만 합산합니다. 동일한 지원금을 여러 행사에 각각 등록했는지 확인하세요." action={<Tag>{a.used.length}개 선택</Tag>}>
+ <div className="toolbar"><Btn disabled={printDisabled} icon={FileSpreadsheet} onClick={()=>download(exportExcel(a.docs,false),year+'년_수영부_연간예산.xlsx')}>연간 엑셀</Btn><Btn disabled={printDisabled} onClick={()=>copy(a.docs.map(d=>plain(d,false)).join('\n\n'))}>연간 내역 복사</Btn><Btn disabled={printDisabled} onClick={()=>S(!show)}>{show?'미리보기 닫기':'인쇄 미리보기'}</Btn></div>
+ {a.rows.length?<Table cards cols={['계획','포함','차수·일정','확정','예상','지출','예약','미충당']}>{a.rows.map(({p,r,c,flow,included})=><tr key={p.id+r.id}>
+ <td><button className="textLink" onClick={()=>link(p,r)}>{p.name}</button>{p.demo&&<Tag>예시</Tag>}{c.invalid&&<Tag color="red">확인 필요</Tag>}</td>
+ <td><input type="checkbox" aria-label={p.name+' '+r.label+' 집계'} checked={included} onChange={e=>update(p,r,e.target.checked)}/></td>
+ <td>{r.label} · {r.type}<p>{r.start}</p></td><td>{fmt(c.budget)}</td><td>{fmt(c.total)}</td><td>{fmt(c.spent)}</td><td>{fmt(flow.upcoming)}</td><td className={c.gap?'red':''}>{fmt(c.gap)}</td></tr>)}</Table>:<Empty>선택한 기간에 시작하는 행사가 없습니다.</Empty>}
+ </Panel>
+ {show&&!printDisabled&&<div className="paper box landscape">
+ <div className="toolbar"><Logo/><Btn className="noPrint" kind="primary" onClick={()=>window.print()}>연간 인쇄 · PDF</Btn></div>
+ {a.docs.map(d=><React.Fragment key={d.name}><h2>{d.name}</h2><p>{d.caption} · 단위 원</p><Table cards compact cols={d.head}>{d.rows.map((v,i)=><tr key={i}>{v.map((x,j)=><td key={j}>{showValue(x)}</td>)}</tr>)}</Table><p>{d.notes}</p></React.Fragment>)}
+ <style>{'@page {size: A4 landscape; margin: 14mm}'}</style></div>}
+ <Panel title="항목별 계획과 실적"><Table cards cols={a.docs[1].head}>{a.docs[1].rows.map((v,i)=><tr key={i}>{v.map((x,j)=><td key={j}>{showValue(x)}</td>)}</tr>)}</Table></Panel>
+ </>
+}
+const showValue=v=>typeof v==='number'?fmt(v):v

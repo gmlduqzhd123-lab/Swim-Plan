@@ -100,7 +100,7 @@ export function download(blob,name){
  setTimeout(()=>URL.revokeObjectURL(url),30000)
 }
 export function backup(data){
- download(new Blob([JSON.stringify({schema:1,plans:data.plans,activeId:data.id})],{type:'application/json'}),'SwimPlan_'+new Date().toISOString().slice(0,19).replaceAll(':','-')+'_백업.json')
+ download(new Blob([JSON.stringify({schema:1,plans:data.plans,activeId:data.id,annual:data.annual})],{type:'application/json'}),'SwimPlan_'+new Date().toISOString().slice(0,19).replaceAll(':','-')+'_백업.json')
 }
 export function restore(raw){
  let d=JSON.parse(raw,(k,v)=>{
@@ -109,17 +109,18 @@ export function restore(raw){
   return v
  })
  if(d.schema!==1||!d.plans?.length||d.plans.length>200)throw Error('format')
+ if(d.annual&&Object.entries(d.annual).some(([k,v])=>!/^\d{4}-(?:[1-9]|1[012])$/.test(k)||!Number.isSafeInteger(v)))throw Error('annual')
  if(d.activeId)d.plans.sort((a,b)=>Number(b.id===d.activeId)-Number(a.id===d.activeId))
  for(const p of d.plans){
   if(!p.phases?.length||p.phases.length>60||p.roster.length>500||typeof p.name!=='string')throw Error('plan')
   for(const r of p.phases){
    if(!(days(r.start,r.end)>=0&&days(r.start,r.end)<=90)||!r.rooms?.length||r.rooms.some(t=>!t.capacity||t.capacity>50)||r.snacks>20||r.items.some(x=>!cats[x.cat]))throw Error('range')
-   if(r.expenses.some(e=>!cats[e.cat]||e.file&&!/^data:(image\/(jpeg|png|webp)|application\/pdf);base64,/.test(e.file.url)))throw Error('file')
+   if([...r.expenses,...(r.reservations||[])].some(e=>!cats[e.cat]||e.file&&!/^data:(image\/(jpeg|png|webp)|application\/pdf);base64,/.test(e.file.url)))throw Error('file')
    const c=calculate(p,r)
    if(!Number.isSafeInteger(c.total))throw Error('budget')
   }
   p.id=id();p.name+=' (복원)'
  }
  validate(d)
- return d.plans
+ return Object.assign(d.plans,{annual:d.annual||{}})
 }

@@ -484,3 +484,10 @@ nav button{min-height:41px;padding-block:10px}
  .mealEdit{padding:10px}.mealEdit input{max-width:100%}
  .editor .two{grid-template-columns:minmax(0,1fr)}
 }
+.yearBar{background:linear-gradient(108deg,#1543a1,#086cdb);color:white;display:grid;grid-template-columns:1fr auto;gap:16px;padding:24px;border-radius:16px}
+.yearBar span{font-size:13px;color:#dbeaff}
+.yearBar h2{font-size:clamp(21px,3vw,32px);margin-top:6px;color:white}
+.yearBar .progress{grid-column:1/-1;background:#ffffff38;height:9px;border-radius:8px;overflow:hidden}
+.yearBar .progress div{height:100%;background:#36ead6}
+@media(max-width:550px){.yearBar{padding:16px;grid-template-columns:1fr;gap:12px}.yearBar>div:nth-child(2){display:flex;align-items:center;justify-content:space-between}.yearBar>div:nth-child(2) h2{margin:0;font-size:18px}}
+@media print{.noPrint{display:none!important}}

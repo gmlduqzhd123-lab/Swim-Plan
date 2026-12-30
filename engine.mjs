@@ -212,6 +212,13 @@ export function cost(p,r){
  add(4,rideCost(r),riders,won(r.ride)+' × 1식','ride')
  const extras=[]
  const sessions=daily.map((_,d)=>sessionAt(r,d).count)
+ const events=(r.entries||[]).map(e=>raceLine(e,who,n))
+ for(const row of events){
+  if(row.issue){warnings.push(row.event.title+' · '+row.issue);continue}
+  const {event:e,targets,value,desc,cat}=row
+  add(cat,value,targets,e.title+' · '+desc,e.id)
+  extras.push({...e,name:e.title,cat,value,desc,kind:e.kind})
+ }
  const before=r.items.filter(a=>a.mode!=='비율')
  for(const a of [...before,...r.items.filter(a=>a.mode==='비율')]){
   if(a.only?.some(k=>!p.roster.some(x=>x.id===k))){
@@ -244,7 +251,7 @@ export function cost(p,r){
  if(who.some(x=>x.status==='예정'))warnings.push('참가 예정 인원도 계산에 포함했습니다.')
  if(r.hotelBudget&&by[0]>r.hotelBudget)warnings.push('숙박 예산을 '+won(by[0]-r.hotelBudget)+' 초과했습니다.')
  if(r.expenses.some(e=>!p.funds.some(f=>f.id===e.source&&f.state==='확정'&&(!f.phase||f.phase===r.id)&&(!f.cats.length||f.cats.includes(e.cat)))))warnings.push('지출에 연결된 재원이나 사용 범위를 다시 확인하세요.')
- return {who,kids,adults,n,night,daily,normal,special,snack,roomCount,lines,by,total,spentBy,spent,warnings,extras,unresolved:extras.some(x=>x.desc==='대상 재지정 필요'),invalid:night.some(x=>x.missing)||extras.some(x=>x.desc==='대상 재지정 필요')}
+ return {who,kids,adults,n,night,daily,events,eventIssue:events.some(x=>x.issue),normal,special,snack,roomCount,lines,by,total,spentBy,spent,warnings,extras,unresolved:extras.some(x=>x.desc==='대상 재지정 필요'),invalid:events.some(x=>x.issue)||night.some(x=>x.missing)||extras.some(x=>x.desc==='대상 재지정 필요')}
 }
 
 // Maximum flow keeps a restricted grant usable even when other sources overlap.
@@ -541,5 +548,21 @@ export function priceReview(c){
   if(!total&&!actual)return []
   const units=[c.roomCount,c.normal,c.special,c.snack,1][j]||0
   return [{title,total,actual,delta:total-actual,unit:['실·박','식','식','회','건'][j],units,rate:units&&actual?Math.round(actual/units):0}]
+ })
+}
+export function raceLine(event,who,n){
+ const e=event,transport=e.kind==='경기장 이동',individual=e.kind==='개인전',relay=e.kind==='계영'
+ const ids=new Set(e.ids)
+ const targets=who.filter(x=>ids.has(x.id)&&x.from<=e.offset&&x.to>=e.offset&&(transport?x.ride:!staff(x)))
+ const count=individual?targets.length:1
+ const issue=e.offset>n?'경기일 확인':!targets.length||targets.length!==ids.size?'참가 상태·참가 기간·교통 이용 확인':relay&&targets.length!==4?'계영 선수 4명 선택':''
+ return {event:e,cat:transport?4:9,targets,issue,value:issue?0:e.rate*count,desc:won(e.rate)+' × '+(individual?count+'명':relay?'1팀':'1건')}
+}
+export function raceSummary(r,c){
+ return c.kids.map(x=>{
+  const rows=c.events.filter(y=>!y.issue&&y.targets.some(t=>t.id===x.id)&&y.cat===9)
+  const dates=[...new Set(rows.map(y=>y.event.offset))].sort((a,b)=>a-b)
+  const individual=rows.filter(y=>y.event.kind==='개인전').length
+  return {x,rows,dates,individual,relays:rows.length-individual}
  })
 }
