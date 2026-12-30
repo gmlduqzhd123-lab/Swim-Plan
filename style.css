@@ -409,3 +409,46 @@ body:has(dialog[open]){overflow:hidden}
 .specialAdjust .step b{min-width:28px}
 @media(max-width:670px){.specialAdjust{gap:6px}.specialAdjust .step .icon{width:21px}.specialAdjust .step b{min-width:23px}}
 @media(max-width:380px){.seg button{padding-inline:6px}.specialAdjust>button{font-size:13px}.specialAdjust .step{gap:0}.specialAdjust .step .icon{width:19px}}
+.phoneOnly{display:none}
+@media screen and (max-width:670px){
+ .phoneOnly{display:flex}
+ .quickPay{background:linear-gradient(118deg,#edf5ff,#f7fdfd);border-color:#cce1ff}
+ .quickPay .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%;gap:8px}
+ .quickPay .btn{padding:8px 3px;font-size:13px;min-height:43px;background:white;border:1px solid #d3e4ff}
+ .scroll.cards,.cards table,.cards tbody{display:block;width:100%;min-width:0;overflow:visible}
+ .cards thead{display:none}
+ .cards tr,.cards table.compact tr{box-sizing:border-box;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid #dae5f4;overflow:hidden;border-radius:13px;margin:0 0 10px;gap:0;background:white}
+ .cards tr:last-child{margin-bottom:0}
+ .cards table tr td,.cards table.compact tr td{position:static!important;white-space:normal!important;overflow-wrap:anywhere;display:flex;align-items:flex-start;flex-wrap:wrap;text-align:left;justify-content:flex-start;min-width:0!important;max-width:none;border:0;padding:8px 10px;gap:4px;min-height:40px;color:#18345d}
+ .cards table tr td:first-child,.cards table tr td:last-child:nth-child(odd){grid-column:1 / -1}
+ .cards table tr td:first-child{background:#f1f6ff!important;color:#1757be;font-weight:750;align-items:center}
+ .cards td[data-label]:not([data-label=""])::before{content:attr(data-label);display:block;font-size:11px;color:#637795;font-weight:500;width:100%;line-height:1.3}
+ .cards td:first-child::before{width:auto!important;margin-right:4px}
+ .cards table td .number,.cards table td .foodCell,.cards table td select,.cards table td input:not([type=checkbox]),.cards .row{min-width:0;width:100%;max-width:100%}
+ .cards .number input{min-width:0!important}
+ .cards td .icon{height:38px;width:38px}
+ .cards table tr td:empty{display:none}
+ .cards .muted{opacity:.74}
+ .paper .cards td{font-size:13px}
+ .listItem{flex-wrap:wrap}
+ .bookings .btn{min-height:39px}
+ .metric h2{overflow-wrap:anywhere}
+ .row,.toolbar,.listItem,.summary,.seg{max-width:100%;flex-wrap:wrap}
+ .body input[type=file]{width:100%;max-width:100%;font-size:13px}
+ .body input[type=date],.body input[type=time]{min-width:0}
+ .body .field{min-width:0}
+ .actions .btn{min-height:42px}
+ .body .two{grid-template-columns:1fr}
+ .body .number{min-width:0}
+ .mobileNav button{min-height:44px}
+ .sidebar{overflow-y:auto}
+ .seg{overflow:visible}
+}
+@media screen and (max-width:380px){
+ .kpi strong{font-size:18px}
+ .kpi small{font-size:11px}
+ .hgroup .phaseSelect{max-width:76px}
+ .hgroup h1{font-size:17px}
+ .cards table tr td{padding:8px}
+}
+.writing{position:fixed;z-index:15;top:6px;inset-inline-start:50%;transform:translateX(-50%);padding:7px 14px;background:#153d73;color:white;font-size:12px;border-radius:20px;pointer-events:none}

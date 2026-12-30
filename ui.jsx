@@ -33,7 +33,9 @@ function Seg({list,v,set}){return <div className="seg">{list.map((x,i)=><button 
 function Panel({title,action,children,className='',sub}){return <section className={'box '+className}>{title&&<div className="boxHead"><div><h3>{title}</h3>{sub&&<p>{sub}</p>}</div>{action}</div>}{children}</section>}
 function Tip({children,warn=false}){return <div className={'tip '+(warn?'warn':'')} role="note">{warn?<CircleAlert size={17}/>:<Info size={17}/>}<div>{children}</div></div>}
 function Tag({children,color=''}){return <span className={'tag '+color}>{children}</span>}
-function Table({cols,children,foot,compact=false}){return <div className="scroll"><table className={compact?'compact':''}><thead><tr>{cols.map((x,i)=><th key={i}>{x}</th>)}</tr></thead><tbody>{children}</tbody>{foot&&<tfoot>{foot}</tfoot>}</table></div>}
+function Table({cols,children,foot,compact=false,cards=false}){
+ const rows=cards?React.Children.map(children,row=>row&&React.cloneElement(row,{},React.Children.toArray(row.props.children).map((cell,i)=>React.cloneElement(cell,{'data-label':typeof cols[i]==='string'?cols[i]:cols[i]?.props?.children?.[0]||''})))):children
+ return <div className={'scroll'+(cards?' cards':'')}><table className={compact?'compact':''}><thead><tr>{cols.map((x,i)=><th key={i}>{x}</th>)}</tr></thead><tbody>{rows}</tbody>{foot&&<tfoot>{foot}</tfoot>}</table></div>}
 function Empty({children}){return <div className="empty">{children}</div>}
 function Modal({title,children,actions,onClose,wide=false}){
  const {close}=useApp(),el=useRef(null)
@@ -52,6 +54,12 @@ function PhaseSelect(){
 }
 function App({data,failed,recovered,damaged}){
  const [db,setDb]=useState(data),[page,setPage]=useState(0),[sub,setSub]=useState(0),[modal,open]=useState(null),[note,setNote]=useState(''),[saved,setSaved]=useState(failed?'error':'ok'),[drawer,setDrawer]=useState(false)
+ const writing=useRef(false)
+ useEffect(()=>{
+  const leaving=e=>{if(writing.current){e.preventDefault();e.returnValue=''}}
+  window.addEventListener('beforeunload',leaving)
+  return ()=>window.removeEventListener('beforeunload',leaving)
+ },[])
  const timer=useRef(),history=useRef([]),last=useRef(0),files=useRef(null),version=useRef(0)
  const p=db.plans.find(x=>x.id===db.id)||db.plans[0],r=active(p),c=useMemo(()=>calculate(p,r),[p,r])
  function notify(t){setNote(t);clearTimeout(timer.current);timer.current=setTimeout(()=>setNote(''),3200)}
@@ -61,7 +69,8 @@ function App({data,failed,recovered,damaged}){
   setDb(next);if(failed)return
   setSaved('pending')
   const v=++version.current
-  save(next).then(()=>{if(version.current===v)setSaved('ok')},e=>{if(version.current===v)setSaved(e.stale?'conflict':'error')})
+  writing.current=true
+  return save(next).then(()=>{if(version.current===v)setSaved('ok')},e=>{if(version.current===v)setSaved(e.stale?'conflict':'error')}).finally(()=>{if(version.current===v)writing.current=false})
  }
  function commit(fn,skip=false){
   const next=produce(db,d=>{const a=d.plans.find(x=>x.id===p.id);fn(a,active(a),d)})
@@ -71,7 +80,7 @@ function App({data,failed,recovered,damaged}){
    history.current.push(db);if(history.current.length>50)history.current.shift()
   }
   last.current=now
-  persist(next)
+  return persist(next)
  }
  const edit=fn=>commit((_,r)=>{fn(r)})
  const close=()=>open(null)
@@ -101,6 +110,7 @@ function App({data,failed,recovered,damaged}){
  }}/>
  <main><div className="wrap">
  <header><div className="hgroup"><span className="mobile"><Icon i={Menu} title="메뉴 열기" onClick={()=>setDrawer(true)}/></span><h1>{nav[page]}</h1>{page!==0&&<PhaseSelect/>}</div><div className="row"><Icon i={Undo2} title="실행 취소" disabled={!current} onClick={undo}/><Btn kind="light hideSmall" icon={FolderOpen} onClick={()=>open(<PlanList/>)}>계획 관리</Btn><Btn icon={Plus} kind="primary" onClick={()=>open(<NewPlan/>)}>새 계획</Btn></div></header>
+ {saved==='pending'&&<div className="writing" role="status">기기에 저장 중</div>}
  {saved==='conflict'&&<Tip warn>다른 탭에서 먼저 저장했습니다. 이 탭의 변경은 저장되지 않았습니다. <button onClick={()=>backup(db)}>이 탭 사본 저장</button> · <button onClick={()=>location.reload()}>최신 자료 불러오기</button></Tip>}
  {recovered&&<Tip warn>가장 최근 정상 저장본을 불러왔습니다. 내용을 확인하고 전체 백업을 저장하세요.</Tip>}
  {damaged&&<Tip warn>원본을 보호하기 위해 저장을 중단했습니다. <button onClick={()=>backup(damaged)}>기존 원본 내려받기</button></Tip>}
@@ -294,7 +304,7 @@ function Simulate(){
  const n=useMemo(()=>compareGuests(p,b,g),[p,b,g])
  return <Modal title="인원 변경 비교" actions={<><Btn onClick={close}>취소</Btn><Btn kind="primary" disabled={n.invalid} onClick={()=>{commit((a,r)=>changeGuests(a,r,b,g));close()}}>변경안 적용</Btn></>}>
  <div className="two"><F name="남학생"><Num v={b} set={B} unit="명" max={150}/></F><F name="여학생"><Num v={g} set={G} unit="명" max={150}/></F></div>
- <Table cols={['항목','현재','변경 후','증감']}>{[['객실 합계',x=>x.roomCount],['숙박비',x=>x.by[0]],['예상 지출',x=>x.total],['학생 평균',x=>x.avg],['미충당액',x=>x.gap]].map(([t,fn],i)=>{
+ <Table cards cols={['항목','현재','변경 후','증감']}>{[['객실 합계',x=>x.roomCount],['숙박비',x=>x.by[0]],['예상 지출',x=>x.total],['학생 평균',x=>x.avg],['미충당액',x=>x.gap]].map(([t,fn],i)=>{
  const a=fn(c),m=fn(n),w=i?won:x=>x+'실·박';return <tr key={t}><td>{t}</td><td>{w(a)}</td><td>{w(m)}</td><td className={m>a?'red':'green'}>{m>a?'+':''}{w(m-a)}</td></tr>
  })}</Table>
  <Tip warn={n.invalid}>{n.invalid?'객실 정원이나 확보 수량이 부족합니다.':'명단 뒤쪽 학생부터 참가 체크를 해제합니다. 인원을 늘릴 때는 미선택 학생을 먼저 포함하고, 부족한 수만큼 임시 학생을 추가합니다.'}</Tip></Modal>
@@ -312,7 +322,7 @@ function Participants(){
  <div className="tags"><Tag>남학생 {c.kids.filter(x=>x.sex==='남').length}명</Tag><Tag color="purple">여학생 {c.kids.filter(x=>x.sex==='여').length}명</Tag>{groups.map(k=><Tag key={k} color="gray">{k} {c.kids.filter(x=>x.school+' '+(x.grade?x.grade+'학년':'')===k).length}명</Tag>)}</div>
  </Panel>
  {!sub?<Panel title="참가 명단" sub="이름을 눌러 합류일, 복귀일, 숙박·식사·교통 이용 여부를 바꿀 수 있습니다." action={<Text v={q} set={Q} placeholder="이름·학교 검색" aria-label="이름·학교 검색"/>}>
- <Table cols={['이름','학교','학년','성별','구분',...p.phases.map(t=><button className="textLink" title="모두 선택 또는 해제" onClick={()=>commit(a=>{const z=a.phases.find(h=>h.id===t.id);const all=a.roster.every(x=>z.people[x.id].on);for(const v of Object.values(z.people))v.on=!all})}>{t.label} ↕</button>),'현재 차수 상태','숙박','식사','교통','']}>
+ <Table cards cols={['이름','학교','학년','성별','구분',...p.phases.map(t=><button className="textLink" title="모두 선택 또는 해제" onClick={()=>commit(a=>{const z=a.phases.find(h=>h.id===t.id);const all=a.roster.every(x=>z.people[x.id].on);for(const v of Object.values(z.people))v.on=!all})}>{t.label} ↕</button>),'현재 차수 상태','숙박','식사','교통','']}>
  {p.roster.filter(x=>x.name.includes(q)||x.school.includes(q)).map(x=>{
  const v=r.people[x.id],on=v.on&&v.status!=='불참'
  return <tr key={x.id} className={on?'':'muted'}><td><button className="textLink" onClick={()=>open(<PersonModal x={x}/>)}>{x.name}</button></td><td>{x.school}</td><td>{x.grade||'—'}</td><td>{x.sex}</td><td>{x.role}</td>
@@ -330,11 +340,11 @@ function Participants(){
  </Panel>
  {r.ridePayer===payers[2]&&<Tip>개별 교통비 {won(r.ride)}은 학교 총액에서 제외하고 학부모 예상 부담액 표시 시 더합니다.</Tip>}
  <Panel title="개인별 경비" sub="확정 재원의 항목별 배정액을 각자의 비용에 비례해 나눕니다. 단위는 원입니다." action={<Text v={q} set={Q} placeholder="이름·학교 검색"/>}>
- <Table cols={['성명','학교',...(r.mode===4?['가중치']:[]),'숙박','일반식','특식','간식','교통','그 외','총액','지원액','미충당','예상 부담']}>
+ <Table cards cols={['성명','학교',...(r.mode===4?['가중치']:[]),'숙박','일반식','특식','간식','교통','그 외','총액','지원액','미충당','예상 부담']}>
  {choices.map(x=><tr key={x.id}><td>{x.name}</td><td>{x.school}</td>{r.mode===4&&<td>{!staff(x)&&<Num v={x.weight} set={n=>settings(x,{weight:n})} max={1000}/>}</td>}{x.costs.slice(0,5).map((v,i)=><td key={i}>{fmt(v)}</td>)}<td>{fmt(sum(x.costs.slice(5)))}</td><td><b>{fmt(x.total)}</b></td><td className="blueText">{fmt(x.aid)}</td><td className="red">{fmt(x.due)}</td><td>{r.family&&!staff(x)?fmt(x.family):'—'}</td></tr>)}</Table>
  <div className="summary">표시 {choices.length}명 · 합계 {won(sum(choices,x=>x.total))} · 지원 {won(sum(choices,x=>x.aid))} · 미충당 {won(sum(choices,x=>x.due))}</div>
  </Panel>
- <Panel title="학교별 학생 경비"><Table cols={['학교','인원','합계','지원액','미충당액']}>{[...new Set(c.students.map(x=>x.school))].map(k=>{const v=c.students.filter(x=>x.school===k);return <tr key={k}><td>{k}</td><td>{v.length}명</td>{['total','aid','due'].map(t=><td key={t}>{won(sum(v,x=>x[t]))}</td>)}</tr>})}</Table></Panel>
+ <Panel title="학교별 학생 경비"><Table cards cols={['학교','인원','합계','지원액','미충당액']}>{[...new Set(c.students.map(x=>x.school))].map(k=>{const v=c.students.filter(x=>x.school===k);return <tr key={k}><td>{k}</td><td>{v.length}명</td>{['total','aid','due'].map(t=><td key={t}>{won(sum(v,x=>x[t]))}</td>)}</tr>})}</Table></Panel>
  </>}
  </>
 }
@@ -404,7 +414,7 @@ function Lodging(){
  <div className="toolbar"><Seg list={['객실 및 배정','날짜별 식사']} v={sub} set={setSub}/><Btn icon={CalendarDays} onClick={()=>open(<EditPhase/>)}>일정·장소 수정</Btn></div>
  {sub===1?<Meals/>:<>
  <Panel title={r.hotel||'숙박 조건'} sub="금·토 추가요금은 1실당 금액입니다. 확보 수량을 0으로 두면 수량 제한 없이 계산합니다." action={<div className="row"><LockBtn k="room"/><Btn disabled={lock||r.rooms.length>=10} icon={Plus} onClick={()=>edit(v=>{v.rooms.push({...roomType(),name:'객실 '+(v.rooms.length+1)})})}>객실 유형</Btn></div>}>
- <Table cols={['객실 유형','최대 정원','기본 침구','1박 단가','금·토 추가','추가 침구/인','확보 수량','']}>{r.rooms.map((t,i)=>{
+ <Table cards cols={['객실 유형','최대 정원','기본 침구','1박 단가','금·토 추가','추가 침구/인','확보 수량','']}>{r.rooms.map((t,i)=>{
  const update=(k,n)=>edit(v=>{v.rooms[i][k]=n;if(k==='capacity'&&t.beds>n)v.rooms[i].beds=n})
  return <tr key={t.id}><td><Text aria-label="객실명" v={t.name} set={n=>update('name',n)} disabled={lock}/></td>
  {['capacity','beds','rate','weekend','extra','stock'].map(k=><td key={k}><Num label={k} v={t[k]} set={n=>update(k,n)} disabled={lock} min={k==='capacity'?1:0} max={k==='capacity'?20:k==='beds'?t.capacity:k==='stock'?300:99999999} unit={k==='stock'?'실':k==='capacity'||k==='beds'?'명':'원'}/></td>)}
@@ -416,7 +426,7 @@ function Lodging(){
  {r.hotelBudget>0&&plans[0].price>r.hotelBudget&&<Tip warn>최저 비용으로도 {won(plans[0].price-r.hotelBudget)}이 부족합니다. 확보 수량과 수동 배정을 확인하세요.</Tip>}
  </Panel>
  <Panel title="날짜별 객실 배정" sub="학생은 성별로, 인솔자는 학생과 분리해 배정합니다. 수동 배정한 날짜는 추천안을 변경해도 유지됩니다." action={<Btn disabled={lock} onClick={()=>edit(v=>{v.manual={}})} icon={RefreshCw}>전체 자동 배정</Btn>}>
- {!c.n?<Empty>숙박 일정이 없습니다.</Empty>:<Table cols={['입실일','투숙','남학생','여학생','인솔','객실 구성','금액','배정']}>{c.night.map((b,d)=><tr key={d}><td>{short(b.date)}</td><td>{b.arr.length}명</td>{['학생 남','학생 여','인솔'].map(g=><td key={g}>{b.rows.filter(t=>t.g.startsWith(g)).length}실</td>)}<td>{b.missing?<span className="red">{b.unknown?'미산정':b.missing+'실 추가 · '+won(b.pendingCost)}<br/>{b.rows.filter(x=>x.pending).map(x=>x.name).join(' · ')}</span>:r.rooms.map(t=>{const n=b.rows.filter(x=>x.type===t.id).length;return n?t.name+' '+n+'실':''}).filter(Boolean).join(' · ')||'—'}</td><td>{won(b.total)}</td><td><Btn onClick={()=>open(<RoomModal d={d}/>)}>{r.manual[d]&&!b.reset?'수동':'상세'}</Btn></td></tr>)}</Table>}
+ {!c.n?<Empty>숙박 일정이 없습니다.</Empty>:<Table cards cols={['입실일','투숙','남학생','여학생','인솔','객실 구성','금액','배정']}>{c.night.map((b,d)=><tr key={d}><td>{short(b.date)}</td><td>{b.arr.length}명</td>{['학생 남','학생 여','인솔'].map(g=><td key={g}>{b.rows.filter(t=>t.g.startsWith(g)).length}실</td>)}<td>{b.missing?<span className="red">{b.unknown?'미산정':b.missing+'실 추가 · '+won(b.pendingCost)}<br/>{b.rows.filter(x=>x.pending).map(x=>x.name).join(' · ')}</span>:r.rooms.map(t=>{const n=b.rows.filter(x=>x.type===t.id).length;return n?t.name+' '+n+'실':''}).filter(Boolean).join(' · ')||'—'}</td><td>{won(b.total)}</td><td><Btn onClick={()=>open(<RoomModal d={d}/>)}>{r.manual[d]&&!b.reset?'수동':'상세'}</Btn></td></tr>)}</Table>}
  {c.warnings.filter(w=>w.includes('객실')||w.includes('배정')).slice(0,3).map(w=><Tip warn key={w}>{w}</Tip>)}
  </Panel>
  </>}
@@ -454,7 +464,7 @@ function Meals(){
  </Panel>
  {r.breakfast&&<Tip>전날 투숙한 사람만 무료입니다. 통학·합류 학생은 일반식 단가로 계산하며 끼니별로 제외할 수 있습니다.</Tip>}
  <Panel title="식사 일정" sub="인원 표시를 누르면 식사별 참석자와 식당, 단가를 수정할 수 있습니다." action={<Btn icon={RefreshCw} onClick={()=>open(<Confirm title="식사 일정을 초기화할까요?" text="초기화" kind="primary" action={()=>edit(v=>{v.menu={};if(v.type==='관내훈련'){v.weekly=true;v.snacks=1}})}>{r.type==='관내훈련'?'통학 기준으로 일반식 없이 훈련 첫날부터 주 1회 간식으로 되돌립니다.':'수정한 식사별 인원과 단가를 기본 설정으로 되돌립니다.'}</Confirm>)}>일정 초기화</Btn>}>
- <Table cols={['날짜',...meals,'간식','하루 합계']}>{c.daily.map(({date,entries,total},d)=><tr key={d}><td>{short(date)}</td>{entries.map((m,i)=><td key={i}><div className="foodCell">
+ <Table cards cols={['날짜',...meals,'간식','하루 합계']}>{c.daily.map(({date,entries,total},d)=><tr key={d}><td>{short(date)}</td>{entries.map((m,i)=><td key={i}><div className="foodCell">
  <Sel v={m.kind} options={i===3?Array.from({length:11},(_,j)=>[j,j+'회']):mealTypes.map((x,j)=>[j,x]).filter(([j])=>i===0||j!==4)} aria-label={date+' '+(meals[i]||'간식')} number set={k=>edit(v=>adjustMeal(v,d,i,{kind:k,rate:null}))} className={i<3&&(m.kind===2||m.kind===3)?'special':''}/>
  <button className="textLink" onClick={()=>open(<MealModal d={d} i={i}/>)}>{m.kind?m.list.length+'명 · '+won(m.total)+(m.paidBreakfast?' (유료 '+m.paidBreakfast+'명)':''):'상세 설정'} <Pencil size={12}/></button></div></td>)}<td><b>{won(total)}</b></td></tr>)}</Table>
  </Panel>
@@ -473,7 +483,7 @@ function Costs(){
  const {p,r,c,edit,open,go,copy}=useApp()
  return <>
  <Panel title="기본 경비" sub="잠근 항목은 자동 조정에서 제외합니다. 상세 일정과 실제 참가자 수에 따라 산출액이 달라집니다." action={<Btn icon={Copy} disabled={c.invalid} onClick={()=>copy(plain(reports(p,r,c).find(x=>x.key==='budget'),false))}>산출 근거 복사</Btn>}>
- <Table cols={['항목','기준 단가','이용량','산출 금액','잠금','상세 설정']}>
+ <Table cards cols={['항목','기준 단가','이용량','산출 금액','잠금','상세 설정']}>
  {[['room','숙박비',c.roomCount+'실·박',c.night.reduce((v,b)=>v+b.total,0)],['normal','식비',c.normal+'인분',1],['special','특식비',c.special+'인분',2],['snack','간식비',c.snack+'인분',3],['ride','교통비','차량 등 총액',4]].map(([k,t,n],i)=><tr key={k}>
  <td><b>{t}</b></td><td><Num v={i?r[k]:r.rooms[0].rate} set={a=>edit(v=>{if(i)v[k]=a;else v.rooms[0].rate=a})} disabled={locked(r,k)} unit="원" label={t}/></td><td>{n}</td>
  <td><b>{won(sum(c.lines.filter(x=>x.key===k),x=>x.amount))}</b></td>
@@ -484,7 +494,7 @@ function Costs(){
  {r.ridePayer&&<Tip>{r.ridePayer} · 학교 계획 반영액 {won(rideCost(r))} {r.ridePayer===payers[2]?'· 입력한 별도 교통비를 교통 이용 학생끼리 나눠 개인 안내서에 표시합니다.':''}</Tip>}
  </Panel>
  <Panel title="세부 항목" sub="시설 이용, 레인 대여, 인솔, 종목별 참가비 등을 추가합니다. 대상과 산출 방식을 자유롭게 바꿀 수 있습니다." action={<Btn kind="primary" icon={Plus} onClick={()=>open(<Extra/>)}>경비 추가</Btn>}>
- <Table cols={['항목','대상','단가·비율','산출 근거','금액','관리']}>
+ <Table cards cols={['항목','대상','단가·비율','산출 근거','금액','관리']}>
  {r.items.map((a,i)=>{
  const v=c.extras.find(x=>x.id===a.id)
  return <tr key={a.id}><td><button className="textLink" onClick={()=>open(<Extra a={a}/>)}>{a.name}</button></td><td>{a.only.length?a.only.length+'명 지정':a.target}</td>
@@ -527,7 +537,7 @@ function Budget(){
  <div className="toolbar"><Seg list={['재원별 배분','운영안 비교','예산 역산','견적 비교']} v={sub} set={setSub}/>{!sub&&<Btn kind="primary" icon={Plus} onClick={()=>open(<FundModal/>)}>재원 추가</Btn>}</div>
  {sub===1?<Options/>:sub===2?<Limits/>:sub===3?<QuoteComparison/>:<>
  <Panel title="예산 재원" sub="확정된 금액만 배분합니다. 공통 재원은 차수별 가중치에 따라 나누고, 사용 항목 제한을 지켜 배정합니다.">
- <Table cols={['재원명','상태','사용 범위','전체 금액','현재 차수 배정','편성액','미사용액','']}>
+ <Table cards cols={['재원명','상태','사용 범위','전체 금액','현재 차수 배정','편성액','미사용액','']}>
  {p.funds.map((f,i)=>{
  const source=c.sourceRows.find(s=>s.id===f.id),used=p.phases.some(v=>[...v.expenses,...(v.reservations||[])].some(e=>e.source===f.id))
  return <tr key={f.id}><td><button className="textLink" onClick={()=>open(<FundModal f={f}/>)}>{f.name}</button></td>
@@ -543,7 +553,7 @@ function Budget(){
  <div className="three">{p.phases.map((t,i)=><F key={t.id} name={t.label+' 가중치'}><Num v={t.share} max={999999} set={n=>commit(a=>{a.phases[i].share=n})}/></F>)}</div>
  <PhaseTable/></Panel>
  <Panel title={r.label+' 항목별 배정 결과'} sub="지정한 사용 범위 안에서 미충당액이 가장 적은 조합을 계산합니다.">
- <Table cols={['경비 항목','예상액',...c.sourceRows.map(f=>f.name),'미충당액']}>{cats.map((t,j)=>c.by[j]>0&&<tr key={j}><td>{t}</td><td>{won(c.by[j])}</td>{c.sourceRows.map(f=><td key={f.id}>{won(f.amounts[j])}</td>)}<td className={c.by[j]>c.given[j]?'red':''}>{won(c.by[j]-c.given[j])}</td></tr>)}</Table>
+ <Table cards cols={['경비 항목','예상액',...c.sourceRows.map(f=>f.name),'미충당액']}>{cats.map((t,j)=>c.by[j]>0&&<tr key={j}><td>{t}</td><td>{won(c.by[j])}</td>{c.sourceRows.map(f=><td key={f.id}>{won(f.amounts[j])}</td>)}<td className={c.by[j]>c.given[j]?'red':''}>{won(c.by[j]-c.given[j])}</td></tr>)}</Table>
  <div className="summary">배정 합계 {won(c.payable)} · 미사용액 {won(c.unused)} <b className={c.gap?'red':''}>추가 필요액 {won(c.gap)}</b></div>
  </Panel></>}
  </>
@@ -610,24 +620,25 @@ function Spending(){
  const flow=cashflow(r,c),{left}=flow
  const rows=r.expenses.filter(x=>choice<0||x.cat===choice).sort((a,b)=>b.date.localeCompare(a.date))
  return <>
+ <div className="phoneOnly box quickPay"><b>현장 지출 빠른 등록</b><div className="row">{[1,3,4,5,0,13].map(i=><Btn key={i} kind="light" onClick={()=>open(<Expense quick={i}/>)}>{cats[i]}</Btn>)}</div><p>분류와 사용 가능한 첫 재원을 미리 선택합니다. 결제한 재원을 확인하세요.</p></div>
  <div className="three">{[['실제 지출',won(c.spent)],['확정 예산 잔액',won(c.balance)],['남은 '+left+'일 · 하루 자유 사용 한도',left?won(flow.daily):'일정 종료']].map(([t,n])=><div className="box metric" key={t}><span>{t}</span><h2>{n}</h2></div>)}</div>
  <div className="three">{[['자유 사용 잔액',flow.unrestricted],['용도 지정 잔액',flow.restricted],['결제 예정',flow.upcoming]].map(([n,v])=><div key={n} className="box metric"><span>{n}</span><h2 className={v<0?'red':''}>{won(v)}</h2></div>)}</div>
- <Panel title="결제 예정" sub="예약금과 미결제액을 먼저 등록한 뒤 실제 결제 시 전환하세요." action={<Btn onClick={()=>open(<Expense pending/>)}>결제 예정 추가</Btn>}>
+ <Panel className="bookings" title="결제 예정" sub="예약금과 미결제액을 먼저 등록한 뒤 실제 결제 시 전환하세요." action={<Btn onClick={()=>open(<Expense pending/>)}>결제 예정 추가</Btn>}>
  {(r.reservations||[]).map(x=><div className="listItem" key={x.id}><div><b>{x.shop||cats[x.cat]} · {won(x.amount)}</b><p>{x.date} · {cats[x.cat]} · {c.sourceRows.find(f=>f.id===x.source)?.name}</p></div><div className="row"><Btn onClick={()=>open(<Expense e={x} pending/>)}>수정</Btn><Btn kind="light" onClick={()=>open(<Expense e={x} paying/>)}>지출로 전환</Btn><Icon title="예약 삭제" i={Trash2} onClick={()=>open(<Confirm action={()=>edit(t=>{t.reservations=t.reservations.filter(q=>q.id!==x.id)})}>이 예약 내역을 삭제합니다.</Confirm>)}/></div></div>)}
  </Panel>
  <Panel title="지출 내역" sub="예상 경비와 구분해 실제 결제 금액만 기록합니다." action={<div className="row"><Sel v={choice} set={Q} options={[[-1,'전체 항목'],...cats.map((t,i)=>[i,t])]} number/><Btn kind="primary" icon={Plus} onClick={()=>open(<Expense/>)}>지출 추가</Btn></div>}>
- {rows.length?<Table cols={['날짜','분류','거래처','사용 재원','지출 금액','메모','증빙','관리']}>{rows.map(x=><tr key={x.id}><td>{x.date}</td><td>{cats[x.cat]}</td><td>{x.shop||'—'}</td><td>{c.sourceRows.find(f=>f.id===x.source)?.name||'미지정'}</td><td>{won(x.amount)}</td><td>{x.memo}</td><td>{x.file&&<Icon i={Paperclip} title="영수증 저장" onClick={()=>saveReceipt(x.file)}/>}</td><td><Icon i={Pencil} title="지출 수정" onClick={()=>open(<Expense e={x}/>)}/><Icon i={Trash2} title="지출 삭제" onClick={()=>open(<Confirm action={()=>edit(v=>{v.expenses=v.expenses.filter(y=>y.id!==x.id)})}>지출 {won(x.amount)}과 연결된 영수증을 삭제합니다.</Confirm>)}/></td></tr>)}</Table>:<Empty>기록된 지출이 없습니다. 결제한 금액을 추가하세요.</Empty>}
+ {rows.length?<Table cards cols={['날짜','분류','거래처','사용 재원','지출 금액','메모','증빙','관리']}>{rows.map(x=><tr key={x.id}><td>{x.date}</td><td>{cats[x.cat]}</td><td>{x.shop||'—'}</td><td>{c.sourceRows.find(f=>f.id===x.source)?.name||'미지정'}</td><td>{won(x.amount)}</td><td>{x.memo}</td><td>{x.file&&<Icon i={Paperclip} title="영수증 저장" onClick={()=>saveReceipt(x.file)}/>}</td><td><Icon i={Pencil} title="지출 수정" onClick={()=>open(<Expense e={x}/>)}/><Icon i={Trash2} title="지출 삭제" onClick={()=>open(<Confirm action={()=>edit(v=>{v.expenses=v.expenses.filter(y=>y.id!==x.id)})}>지출 {won(x.amount)}과 연결된 영수증을 삭제합니다.</Confirm>)}/></td></tr>)}</Table>:<Empty>기록된 지출이 없습니다. 결제한 금액을 추가하세요.</Empty>}
  <div className="summary">표시 내역 {rows.length}건 <b>합계 {won(sum(rows,x=>x.amount))}</b></div>
  </Panel>
  <div className="two">
- <Panel title="경비별 정산"><Table cols={['항목','계획액','실제 지출','차액']}>{cats.map((t,i)=>(c.by[i]||c.spentBy[i])?<tr key={i}><td>{t}</td><td>{fmt(c.by[i])}</td><td>{fmt(c.spentBy[i])}</td><td className={c.by[i]<c.spentBy[i]?'red':''}>{fmt(c.by[i]-c.spentBy[i])}</td></tr>:null)}</Table></Panel>
- <Panel title="재원별 잔액"><Table cols={['재원','배정액','지출액','결제 예정','가용 잔액']}>{flow.sources.map(f=>{
+ <Panel title="경비별 정산"><Table cards cols={['항목','계획액','실제 지출','차액']}>{cats.map((t,i)=>(c.by[i]||c.spentBy[i])?<tr key={i}><td>{t}</td><td>{fmt(c.by[i])}</td><td>{fmt(c.spentBy[i])}</td><td className={c.by[i]<c.spentBy[i]?'red':''}>{fmt(c.by[i]-c.spentBy[i])}</td></tr>:null)}</Table></Panel>
+ <Panel title="재원별 잔액"><Table cards cols={['재원','배정액','지출액','결제 예정','가용 잔액']}>{flow.sources.map(f=>{
  const n=sum(r.expenses.filter(x=>x.source===f.id),x=>x.amount)
  return <tr key={f.id}><td>{f.name}</td><td>{fmt(f.available)}</td><td>{fmt(n)}</td><td>{fmt(f.reserved)}</td><td className={f.remaining<0?'red':''}>{fmt(f.remaining)}</td></tr>
  })}</Table>
  <p>하루 한도는 결제 예정액과 용도 지정액을 제외한 자유 사용 잔액을 남은 일수로 나눕니다. 총 가용액을 넘지 않습니다.</p></Panel></div>
  <Panel title="정산 분석 · 다음 훈련 단가" sub="지출을 모두 등록한 뒤 확인하세요. 실제 지출을 계획 수량으로 나눈 참고값이며 수량이 달라지면 조정이 필요합니다.">
- <Table cols={['항목','계획 수량','지출 합계','다음 단가 제안']}>{priceReview(c).filter(x=>x.units).map(x=><tr key={x.title}><td>{x.title}</td><td>{x.units}{x.unit}</td><td>{won(x.actual)}</td><td>{x.rate?won(x.rate):'지출 대기'}</td></tr>)}</Table></Panel>
+ <Table cards cols={['항목','계획 수량','지출 합계','다음 단가 제안']}>{priceReview(c).filter(x=>x.units).map(x=><tr key={x.title}><td>{x.title}</td><td>{x.units}{x.unit}</td><td>{won(x.actual)}</td><td>{x.rate?won(x.rate):'지출 대기'}</td></tr>)}</Table></Panel>
  {flow.sources.filter(f=>f.remaining<0).map(f=><Tip warn key={f.id}>{f.name} 가용액 {won(-f.remaining)} 초과</Tip>)}
  {c.warnings.filter(x=>x.includes('지출')).map(x=><Tip warn key={x}>{x}</Tip>)}
  </>
@@ -637,21 +648,23 @@ function saveReceipt(file){
  const type=file.url.slice(5,file.url.indexOf(';'))
  download(new Blob([bytes],{type}),'영수증_'+file.name.replace(/\.[^.]+$/,'')+'.'+type.split('/')[1])
 }
-function Expense({e,pending=false,paying=false}){
- const {r,c,edit,close}=useApp(),[v,S]=useState(paying?{...e,date:today()}:e||{id:id(),date:today(),cat:1,shop:'',source:'',amount:0,memo:'',file:null}),[error,E]=useState(''),[busy,B]=useState(false)
+function Expense({e,pending=false,paying=false,quick}){
+ const {r,c,edit,close}=useApp(),[v,S]=useState(paying?{...e,date:today()}:e||{id:id(),date:today(),cat:quick??1,shop:'',source:quick==null?'':c.sourceRows.find(x=>!x.cats.length||x.cats.includes(quick))?.id||'',amount:0,memo:'',file:null}),[error,E]=useState(''),[busy,B]=useState(false)
+ const small=window.matchMedia('(max-width: 670px)').matches
  const valid=c.sourceRows.filter(f=>!f.cats.length||f.cats.includes(v.cat))
  const set=o=>S(prev=>({...prev,...o}))
  const source=valid.find(f=>f.id===v.source)
  const diff=source?source.available-sum([...r.expenses,...(r.reservations||[])].filter(x=>x.source===v.source&&x.id!==v.id),x=>x.amount)-v.amount:0
- return <Modal title={paying?'실제 결제 확인':pending?'결제 예정':e?'지출 수정':'지출 추가'} actions={<Btn disabled={busy||!v.date||!v.amount||!source||!!error} kind="primary" onClick={()=>{edit(t=>{if(paying)t.reservations=t.reservations.filter(x=>x.id!==v.id)
+ return <Modal title={paying?'실제 결제 확인':pending?'결제 예정':e?'지출 수정':'지출 추가'} actions={<Btn disabled={busy||!v.date||!v.amount||!source||!!error} kind="primary" onClick={async()=>{B(true);await edit(t=>{if(paying)t.reservations=t.reservations.filter(x=>x.id!==v.id)
  const list=pending?(t.reservations??=[]):t.expenses
  if(e&&!paying)list[list.findIndex(u=>u.id===v.id)]=v;else list.unshift(v)});close()}}>저장</Btn>}>
  <div className="two">
+ {small&&<F wide name="지출 금액"><Num v={v.amount} set={amount=>set({amount})} unit="원"/></F>}
  <F name="지출일"><Text type="date" v={v.date} set={date=>set({date})}/></F><F name="분류"><Sel options={cats.map((s,i)=>[i,s])} number v={v.cat} set={cat=>set({cat,source:''})}/></F>
  <F name="사용 재원"><Sel v={v.source} options={[['','재원 선택'],...valid.map(s=>[s.id,s.name])]} set={source=>set({source})}/></F>
- <F name="지출 금액"><Num v={v.amount} set={amount=>set({amount})} unit="원"/></F>
+ {!small&&<F name="지출 금액"><Num v={v.amount} set={amount=>set({amount})} unit="원"/></F>}
  <F name="거래처"><Text v={v.shop} set={shop=>set({shop})}/></F><F name="메모"><Text v={v.memo} set={memo=>set({memo})}/></F>
- <F name="영수증 첨부 (이미지 또는 PDF, 최대 8MB)" wide><input type="file" accept=".png,.jpeg,.jpg,.webp,.pdf" onChange={ev=>{
+ <F name={small?'영수증 촬영·사진 선택 또는 PDF (8MB 이내)':'영수증 첨부 (이미지 또는 PDF, 최대 8MB)'} wide><input type="file" accept=".png,.jpeg,.jpg,.webp,.pdf" onChange={ev=>{
  const f=ev.target.files[0];E('');if(!f)return
  if(!['image/png','image/jpeg','image/webp','application/pdf'].includes(f.type)||f.size>8388608){E('8MB 이내의 JPG, PNG, WEBP 또는 PDF 파일을 선택하세요.');return}
  const reader=new FileReader();B(true);reader.onload=()=>{set({file:{name:f.name,url:reader.result}});B(false)};reader.onerror=()=>{E('파일을 읽지 못했습니다.');B(false)};reader.readAsDataURL(f)
@@ -686,7 +699,7 @@ function Documents(){
  <div className={'paper box '+(doc.head.length>6?'landscape':'')}>
  <div className="printBrand"><Logo/></div>
  <h2>{doc.name}</h2><p>{doc.caption}</p><div className="unit">단위 {k?'천 원':'원'}</div>
- <Table cols={doc.head} compact>{convert(doc,k).map((row,i)=><tr key={i} className={row[0]==='합계'?'total':''}>{row.map((v,j)=><td key={j}>{show(v)}</td>)}</tr>)}</Table>
+ <Table cards cols={doc.head} compact>{convert(doc,k).map((row,i)=><tr key={i} className={row[0]==='합계'?'total':''}>{row.map((v,j)=><td key={j}>{show(v)}</td>)}</tr>)}</Table>
  {!doc.rows.length&&<Empty>현재 차수에 표시할 자료가 없습니다.</Empty>}
  <p>{doc.notes}</p>
  </div>
