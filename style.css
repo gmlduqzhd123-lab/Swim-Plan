@@ -504,6 +504,15 @@ nav button{min-height:41px;padding-block:10px}
 .syncAlert{color:#9c3b14;background:#fff3e1;border:1px solid #f5d5b3;padding:13px;border-radius:12px;font-size:14px}
 .authGuide{display:flex;flex-direction:column;gap:6px}
 .authGuide a{color:#155edc;font-weight:700}
+.syncPass{position:relative;min-width:0}
+.syncPass small{position:absolute;inset:0 1px auto auto;color:#426494;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums}
+.syncPass input:not([type=checkbox]){padding-right:46px;min-height:44px}
+.syncPass button{position:absolute;inset:auto 1px 1px auto;width:42px;height:42px;display:grid;place-items:center;border-radius:8px;color:#48658a;background:transparent}
+.syncPass button:not(:disabled):hover{background:#edf3ff;color:#155edc}
+.passFeedback{border-radius:10px;padding:10px 12px;background:#eff4fb;color:#38557c;font-size:13px;font-weight:600;line-height:1.55}
+.passFeedback.warn{background:#fff4e1;color:#94410d}
+.passFeedback.match{background:#e7f7f1;color:#00664f}
+dialog:has(.syncPass) .body{gap:13px;scroll-padding-bottom:min(150px,22dvh)}
 .lockedScreen{min-height:100dvh;display:grid;place-items:center;padding:20px;background:linear-gradient(155deg,#eef7ff,#f8fbff 55%,#e8fcf9)}
 .lockedScreen form{width:min(100%,400px);padding:30px;box-shadow:0 16px 65px #16489212}
 .lockMark{background:#155edc;color:white;width:54px;height:54px;border-radius:19px;display:grid;place-items:center}

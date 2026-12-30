@@ -13,9 +13,21 @@ export const decode64=s=>decoder.decode(bytes(s))
 const random=n=>crypto.getRandomValues(new Uint8Array(n))
 export const newSalt=()=>base64(random(16))
 export const newId=()=>Array.from(random(16),x=>x.toString(16).padStart(2,'0')).join('')
+// Match key derivation exactly. Edge spaces do not count toward the minimum,
+// but are part of the secret and must never be stripped from the derived key.
+const canonicalPass=value=>value.normalize('NFC')
+export const minPassLength=16
+export function checkPassphrase(first,second){
+ const a=canonicalPass(first),b=canonicalPass(second)
+ const length=Array.from(a.trim()).length
+ const remaining=Math.max(0,minPassLength-length)
+ const equal=a===b
+ return {length,remaining,equal,valid:equal&&!remaining,prefix:a.startsWith(b),
+  edgeSpace:a!==a.trim()||b!==b.trim()}
+}
 export async function keyMaterial(password){
  if(!globalThis.crypto?.subtle)throw error('unsupported')
- return crypto.subtle.importKey('raw',encoder.encode(password.normalize('NFC')),'PBKDF2',false,['deriveKey'])
+ return crypto.subtle.importKey('raw',encoder.encode(canonicalPass(password)),'PBKDF2',false,['deriveKey'])
 }
 export async function derive(material,salt=newSalt(),purpose='device'){
  if(typeof salt!=='string'||salt.length!==24||bytes(salt).length!==16)throw error('invalid')

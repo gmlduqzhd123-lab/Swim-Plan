@@ -1,8 +1,8 @@
 import React,{useState,useEffect,useRef} from 'react'
 import {remote,repo} from './github.mjs'
-import {derive,error,publicData,receipts} from './vault.mjs'
+import {derive,error,publicData,receipts,checkPassphrase,minPassLength} from './vault.mjs'
 import {currentDevice,currentPair,currentVersion,prepareDevice,idleStore,validate,save,backup,unlock,recoverFile} from './store.mjs'
-import {Lock,RefreshCw,CloudCheck,CloudOff,ShieldCheck,KeyRound,ChevronRight} from 'lucide-react'
+import {Lock,RefreshCw,CloudCheck,CloudOff,ShieldCheck,KeyRound,ChevronRight,Eye,EyeOff} from 'lucide-react'
 
 const message={
  legacy:'예전 브라우저 저장소에 별도 사본이 있습니다. 두 자료를 백업·정리한 뒤 연결하세요.',
@@ -54,6 +54,7 @@ export function useCloud(context){
    await idleStore()
    if(latest.current.saved!=='ok')throw error('wait')
    await fn()
+   return true
   }catch(e){
    const code=why(e)
    if(code==='network'||code==='limit')lastError.current=Date.now()
@@ -73,7 +74,7 @@ export function useCloud(context){
   }finally{saving.current=false}
  }
  async function examine({credential,remember,password}){
-  await operation(async()=>{
+  return operation(async()=>{
    if(!navigator.onLine)throw error('offline')
    status('checking')
    const device=currentDevice()||await prepareDevice(password)
@@ -194,16 +195,67 @@ export function CloudBar({cloud:s}){
  {s.secured&&<button disabled={s.busy||s.saved!=='ok'} aria-label="지금 잠그기" onClick={s.lock}><Lock size={14}/>잠금</button>}
  </div>
 }
+function PassField({name,value,set,info,disabled,onBlur}){
+ const [shown,reveal]=useState(false)
+ useEffect(()=>{
+  if(!shown)return
+  const hide=()=>reveal(false)
+  const timer=setTimeout(hide,8000)
+  window.addEventListener('blur',hide)
+  document.addEventListener('visibilitychange',hide)
+  return ()=>{clearTimeout(timer);window.removeEventListener('blur',hide);document.removeEventListener('visibilitychange',hide)}
+ },[shown])
+ const Icon=shown?EyeOff:Eye
+ return <div className="syncPass" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))reveal(false)}}>
+  <label className="field"><span>{name}</span>
+   <input type={shown&&!disabled?'text':'password'} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} disabled={disabled}
+    aria-describedby="pass-status" value={value} onChange={e=>set(e.target.value)} onBlur={onBlur}/>
+  </label>
+  {info&&<small>{info}</small>}
+  <button type="button" disabled={disabled||!value} aria-label={name.split(' ·')[0]+(shown?' 숨기기':' 보기')} onClick={()=>reveal(v=>!v)}><Icon size={18}/></button>
+ </div>
+}
+function PassFeedback({check,entered,confirming}){
+ const {equal,remaining,valid,prefix,edgeSpace}=check
+ const partial=confirming&&prefix&&!equal
+ let hint='두 칸에 같은 암호를 입력하세요.'
+ if(remaining)hint=(equal&&entered?'두 암호는 같습니다. ':'')+'동기화 암호에 '+remaining+'자 더 입력하세요.'
+ else if(valid)hint='두 암호가 일치합니다.'
+ else if(!entered)hint='암호 확인란에도 같은 암호를 입력하세요.'
+ else if(partial)hint='확인 암호를 입력하고 있습니다.'
+ else hint='두 암호가 다릅니다. 한/영과 대소문자를 확인하세요.'
+ return <div id="pass-status" role="status" className={'passFeedback '+(valid?'match':entered&&!partial?'warn':'')}>
+  {hint}{edgeSpace&&<div>앞뒤 공백이 있습니다. 공백은 길이에서 제외되며 두 칸에 똑같이 입력해야 합니다.</div>}
+ </div>
+}
 export function CloudPanel({cloud:s,Dialog}){
  const [pass,P]=useState(''),[again,A]=useState(''),[credential,T]=useState(''),[remember,R]=useState(false)
  const [consent,C]=useState(false),[reAuth,renew]=useState(false),[disconnect,D]=useState(false),[resolution,Z]=useState(false),[backed,B]=useState(false)
  const paired=!!currentPair(),newKey=!s.secured,auth=!paired||reAuth||!s.canSync||s.state==='token'
  const supported=!!crypto?.subtle&&location.protocol==='https:'
- const hide=()=>s.show(false)
- const passOK=!newKey||(pass.trim().length>=16&&pass===again)
- const use=async()=>{await s.examine({credential:credential.trim(),remember,password:pass});T('');P('');A('')}
+ const [askClose,ask]=useState(false),[typing,typingNow]=useState(false)
+ const draft=!!(s.preview||pass||again||credential)
+ const hide=()=>{if(!s.busy){if(draft)ask(true);else s.show(false)}}
+ useEffect(()=>{
+  if(!draft)return
+  const warn=e=>{e.preventDefault();e.returnValue=true}
+  window.addEventListener('beforeunload',warn)
+  return ()=>window.removeEventListener('beforeunload',warn)
+ },[draft])
+ const check=checkPassphrase(pass,again)
+ const passOK=!newKey||check.valid
+ const use=async()=>{
+  if(s.busy||!passOK||!consent)return
+  if(await s.examine({credential:credential.trim(),remember,password:pass})){P('');A('')}
+ }
  const download=async()=>{await backup(s.db);B(true)}
- return <Dialog title="GitHub 동기화" onClose={hide} actions={<>
+ if(askClose)return <Dialog title="동기화 설정을 닫을까요?" backdropClose={false} onClose={()=>ask(false)} actions={<>
+  <button className="btn light" onClick={()=>ask(false)}>계속 입력</button>
+  <button className="btn danger" onClick={()=>s.show(false)}>입력 지우고 닫기</button>
+ </>}>
+  <p>닫으면 이번에 입력한 토큰과 암호가 지워집니다. 저장된 계획은 그대로 유지됩니다.</p>
+ </Dialog>
+ return <Dialog title="GitHub 동기화" backdropClose={false} onClose={hide} actions={<>
  <button className="btn" disabled={s.busy} onClick={hide}>닫기</button>
  {s.preview?<button className="btn primary" disabled={s.busy} onClick={s.confirm}>{s.preview.incoming?'암호화하고 가져오기':'첫 동기화 시작'}</button>
  :disconnect?<button className="btn danger" disabled={s.busy||s.waiting&&!backed} onClick={s.disconnect}>연결 해제 확인</button>
@@ -226,15 +278,17 @@ export function CloudPanel({cloud:s,Dialog}){
  :auth?<><p>{paired?'새 토큰으로 이 기기의 인증을 갱신합니다.':'PC에서 먼저 연결한 뒤 스마트폰도 같은 암호로 연결하세요. 기기별 토큰은 서로 다르게 발급하세요.'}</p>
  <div className="authGuide"><b>1. GitHub 접근 권한 설정</b>
  <p><a href={tokenUrl} target="_blank" rel="noreferrer noopener">세분화 토큰 발급 열기 ↗</a>에서 이름과 만료일을 지정하세요. Only select repositories에서 Swim-Plan-Data 한 곳만 선택하고, Contents는 Read and write로 설정하세요.</p></div>
- <label className="field"><span>이 기기의 GitHub 토큰</span><input type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} value={credential} onChange={e=>T(e.target.value)} placeholder="github_pat_…"/></label>
- <label className="tick"><input type="checkbox" checked={remember} onChange={e=>R(e.target.checked)}/>개인 기기에서만 토큰을 암호화해 기억</label>
+ <label className="field"><span>이 기기의 GitHub 토큰</span><input type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} value={credential} disabled={s.busy} onChange={e=>T(e.target.value)} placeholder="github_pat_…"/></label>
+ <label className="tick"><input type="checkbox" checked={remember} disabled={s.busy} onChange={e=>R(e.target.checked)}/>개인 기기에서만 토큰을 암호화해 기억</label>
  <p>기억하지 않으면 잠금 해제 후 토큰이 다시 필요합니다. 토큰은 채팅에 붙여넣지 마세요.</p>
  {newKey?<><b>2. 두 기기에서 사용할 암호</b>
- <label className="field"><span>동기화 암호 · 16자 이상</span><input type="password" autoComplete="new-password" value={pass} onChange={e=>P(e.target.value)}/></label>
- <label className="field"><span>암호 확인</span><input type="password" autoComplete="new-password" value={again} onChange={e=>A(e.target.value)}/></label>
- {!!again&&!passOK&&<p className="red">같은 암호를 16자 이상 입력하세요.</p>}
- <p>다른 곳에서 쓰지 않는 긴 암호를 정하세요. 기존 보관함에 연결할 때는 처음 만든 암호를 사용합니다. 암호를 잊으면 복구할 수 없습니다.</p></>:<p>현재 기기의 암호로 보관함을 엽니다.</p>}
- <label className="tick"><input type="checkbox" checked={consent} onChange={e=>C(e.target.checked)}/>권한과 학교의 자료 보관 기준을 확인했습니다.</label></>
+ <PassField name={'동기화 암호 · '+minPassLength+'자 이상'} value={pass} set={P} disabled={s.busy} info={check.length+'자 입력'}/>
+ <PassField name="암호 확인" value={again} set={v=>{typingNow(true);A(v)}} disabled={s.busy} onBlur={()=>typingNow(false)}
+  info={again&&(check.equal?'두 암호 일치':Array.from(again.normalize('NFC')).length+'자 입력')}/>
+ <PassFeedback check={check} entered={!!again} confirming={typing}/>
+ </>:<p>현재 기기의 암호로 보관함을 엽니다.</p>}
+ <label className="tick"><input type="checkbox" disabled={s.busy} checked={consent} onChange={e=>C(e.target.checked)}/>권한과 학교의 자료 보관 기준을 확인했습니다.</label>
+ {newKey&&<p>다른 곳에서 쓰지 않는 긴 암호를 정하세요. 기존 보관함에 연결할 때는 처음 만든 암호를 사용합니다. 암호를 잊으면 복구할 수 없습니다.</p>}</>
  :<><p>마지막 확인 · {stamp(s.stampAt)}</p><p>{summary(s.db)} · {s.waiting?'이 기기의 변경 사항이 대기 중입니다.':'전송 대기 중인 변경이 없습니다.'}</p>
  {s.conflict&&<button className="btn light" onClick={()=>Z(true)}>충돌 해결</button>}
  <p>앱이 열린 동안 변경 후 자동 전송하고, 30초 간격과 화면 복귀 시 새 자료를 확인합니다. 10분간 활동하지 않으면 잠깁니다.</p>

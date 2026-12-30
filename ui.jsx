@@ -40,11 +40,11 @@ function Table({cols,children,foot,compact=false,cards=false}){
  const rows=cards?React.Children.map(children,row=>row&&React.cloneElement(row,{},React.Children.toArray(row.props.children).map((cell,i)=>React.cloneElement(cell,{'data-label':typeof cols[i]==='string'?cols[i]:cols[i]?.props?.children?.[0]||''})))):children
  return <div className={'scroll'+(cards?' cards':'')}><table className={compact?'compact':''}><thead><tr>{cols.map((x,i)=><th key={i}>{x}</th>)}</tr></thead><tbody>{rows}</tbody>{foot&&<tfoot>{foot}</tfoot>}</table></div>}
 function Empty({children}){return <div className="empty">{children}</div>}
-function Modal({title,children,actions,onClose,wide=false}){
+function Modal({title,children,actions,onClose,wide=false,backdropClose=true}){
  const {close}=useApp(),el=useRef(null)
  const dismiss=onClose||close
  useEffect(()=>{const b=el.current;b.showModal();return ()=>b.close()},[])
- return <dialog ref={el} className={wide?'wideDialog':''} onCancel={e=>{e.preventDefault();dismiss()}} onClick={e=>{if(e.target===el.current)dismiss()}} aria-label={title}><div className="inside"><div className="modalHead"><h2>{title}</h2><Icon i={X} title="닫기" onClick={dismiss}/></div><div className="body">{children}</div>{actions&&<div className="actions">{actions}</div>}</div></dialog>
+ return <dialog ref={el} className={wide?'wideDialog':''} onCancel={e=>{e.preventDefault();dismiss()}} onClick={e=>{if(backdropClose&&e.target===el.current)dismiss()}} aria-label={title}><div className="inside"><div className="modalHead"><h2>{title}</h2><Icon i={X} title="닫기" onClick={dismiss}/></div><div className="body">{children}</div>{actions&&<div className="actions">{actions}</div>}</div></dialog>
 }
 function Confirm({children,action,text='삭제',kind='danger',title='삭제할까요?'}){
  const {close}=useApp()
@@ -111,7 +111,7 @@ function App({data,failed,recovered,damaged,lock}){
  <button className="project" onClick={()=>{open(<PlanList/>);setDrawer(false)}}><FolderOpen size={18}/><span>{p.name||'새 계획'}</span><ChevronDown size={15}/></button>
  <nav>{nav.map((n,i)=>{const I=icons[i];return <button key={n} onClick={()=>go(i)} aria-current={page===i?'page':undefined} className={page===i?'active':''}><I size={20}/>{n}</button>})}</nav>
  <div className="sideFoot"><button onClick={()=>open(<Backup files={files}/>)}><Database size={18}/>백업 및 복원</button><button onClick={()=>open(<Guide/>)}><HelpCircle size={18}/>사용 가이드</button>
- <div className="status"><i className={saved}/>{saved==='ok'?'이 기기에 저장됨':saved==='pending'?'저장 중':'저장 오류 · 백업 필요'}<small className="push">v2.1</small></div></div>
+ <div className="status"><i className={saved}/>{saved==='ok'?'이 기기에 저장됨':saved==='pending'?'저장 중':'저장 오류 · 백업 필요'}<small className="push">v2.1.1</small></div></div>
  </aside>
  <input type="file" ref={files} hidden accept=".json,application/json" onChange={async e=>{
  const file=e.target.files[0];e.target.value='';if(!file)return

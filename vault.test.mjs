@@ -1,8 +1,24 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {derive,keyMaterial,seal,unseal,packageData,unpackData,newSalt,validReceipt} from './vault.mjs'
+import {derive,keyMaterial,seal,unseal,packageData,unpackData,newSalt,validReceipt,checkPassphrase} from './vault.mjs'
 import {initial} from './engine.mjs'
 const material=await keyMaterial(crypto.randomUUID()),device=await derive(material)
+test('동일한 짧은 암호와 두 암호의 불일치를 구분하고 앞뒤 공백으로 길이를 채우지 않는다',()=>{
+ const short='a'.repeat(15),enough=short+'b'
+ const sameShort=checkPassphrase(short,short)
+ assert(sameShort.equal&&!sameShort.valid&&sameShort.remaining===1)
+ assert(checkPassphrase(enough,enough).valid)
+ assert(!checkPassphrase(enough,short+'c').equal)
+ assert(!checkPassphrase(short+' ',short+' ').valid)
+ const spaces=checkPassphrase(enough,enough+' ')
+ assert(spaces.edgeSpace&&!spaces.valid)
+})
+test('한글을 조합하거나 분리해 입력해도 암호 확인과 실제 잠금 해제가 일치한다',async()=>{
+ const first='한글'.repeat(8),second=first.normalize('NFD')
+ assert(checkPassphrase(first,second).valid)
+ const a=await derive(await keyMaterial(first)),b=await derive(await keyMaterial(second),a.salt)
+ assert.equal(await unseal(b,'device',await seal(a,'device','ok')),'ok')
+})
 test('암호문은 매번 바뀌고 다른 암호·파일 종류·변조를 거부한다',async()=>{
  const source={name:'가상학생',photo:'가상자료'}
  const first=await seal(device,'backup',source),second=await seal(device,'backup',source)
