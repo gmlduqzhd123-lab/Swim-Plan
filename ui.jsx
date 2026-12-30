@@ -5,10 +5,11 @@ import {LayoutDashboard,Users,Hotel,Calculator,Wallet,ReceiptText,Files,ChevronD
 import {id,fmt,won,sum,clamp,day,today,days,short,cats,colors,modes,meals,mealTypes,split,person,participant,roomType,item,fund,phase,initial,active,addPerson,changeDates,group,staff,members,menuAt,nightRate,roomsFor,cost,allocate,sourcesFor,calculate,changeGuests,compareGuests,adjustMeal,propose,reverse,mergeRoster,identity,setEventDefaults,sessionAt,payers,rideCost,outsideRide,cashflow,priceReview} from './engine.mjs'
 import {read,save,download,backup,restore,snapshots,clearSnapshots,validate} from './store.mjs'
 import {reports,exportExcel,plain,convert,show,familyFile,familyArchive} from './reports.mjs'
+import {agenda,docDefaults,hangulMoney} from './teacher.mjs'
 import Pool from './pool.jsx'
 
-const nav=['종합 현황','참가자 관리','숙박·식사','경비 계산','예산 설계','지출 정산','문서 출력']
-const icons=[LayoutDashboard,Users,Hotel,Calculator,Wallet,ReceiptText,Files]
+const nav=['종합 현황','참가자 관리','숙박·식사','경비 계산','예산 설계','지출 정산','문서 출력','일정·기안']
+const icons=[LayoutDashboard,Users,Hotel,Calculator,Wallet,ReceiptText,Files,CalendarRange]
 const types=['전지훈련','전국대회','지역대회','관내훈련']
 const roles=['학생','감독교사','코치','인솔자']
 const Ctx=createContext(null),useApp=()=>useContext(Ctx)
@@ -89,7 +90,7 @@ function App({data,failed,recovered,damaged}){
  const choosePhase=k=>{commit(a=>{a.selected=k},true);close();window.scrollTo(0,0)}
  async function copy(text){try{await navigator.clipboard.writeText(text);notify('클립보드에 복사했습니다.')}catch{open(<Modal title="내용 복사"><textarea rows={14} readOnly value={text} onFocus={e=>e.target.select()}/></Modal>)}}
  const ctx={p,r,c,db,saved,commit,edit,open,close,go,notify,copy,sub,setSub,choosePhase}
- const Pages=[Home,Participants,Lodging,Costs,Budget,Spending,Documents], Page=Pages[page]
+ const Pages=[Home,Participants,Lodging,Costs,Budget,Spending,Documents,Teacher], Page=Pages[page]
  const current=!!history.current.length
  return <Ctx.Provider value={ctx}>
  <div className={'shell '+(drawer?'open':'')}>
@@ -141,6 +142,7 @@ function Guide(){
  ['숙박과 식사','숙박은 매일 성별과 학생·인솔자로 나눕니다. 식사는 출발·복귀 시각으로 기본 설정하며, 개인별 합류일과 복귀일에는 식사별 제외 명단을 확인하세요.'],
  ['예산 잡기','경비 계산에서 단가와 항목을 확인하세요. 차수 전용 지원금 또는 공통 재원을 입력하고 예산 설계에서 조건별 제안과 한도를 비교하세요.'],
  ['정산과 출력','실제 지출은 계획액과 구분해서 기록합니다. 문서 출력에서 엑셀로 저장하거나 인쇄 창에서 PDF로 저장할 수 있습니다.'],
+ ['일정·기안','오전·오후 훈련과 식사 일정을 편집한 뒤 계획서·품의서에서 학교명과 붙임을 확인하세요. 초안은 문서 출력에서 복사·저장할 수 있습니다.'],
  ['자료 보관','공용 PC에서는 사용 후 계획을 삭제하고 창을 닫으세요. 자동 저장은 이 브라우저에서만 작동합니다. 장치 변경 전 백업을 권장합니다.']
  ].map(([t,desc],i)=><div key={t}><b>{i+1}. {t}</b><p>{desc}</p></div>)}</div></Modal>
 }
@@ -252,6 +254,7 @@ function Home(){
  <div><span className={'circle '+color}><I size={18}/></span>{t}<ChevronRight size={16} className="push"/></div>
  <strong className={color==='coral'?'red':color==='mint'?'green':''}>{c.invalid&&t!=='확정 예산'&&t!=='예상 지출'?'산출 보류':<>{fmt(v)}<small>원{c.invalid&&t==='예상 지출'?' (추계)':''}</small></>}</strong>
  </button>)}</div>
+ <div className="workLinks"><button onClick={()=>go(7)}><CalendarRange/>일정·기안<ChevronRight/></button></div>
  <div className="gridDash">
  <Panel title="항목별 예상 경비" action={<button className="link" onClick={()=>go(3)}>상세 보기 <ChevronRight/></button>}>
  <div className="chartFlex">
@@ -678,7 +681,8 @@ function Expense({e,pending=false,paying=false,quick}){
 
 function Documents(){
  const {p,r,c,copy}=useApp()
- const [anon,A]=useState(false),[k,K]=useState(0),[key,D]=useState('budget'),[student,S]=useState(c.students[0]?.id||'')
+ const {sub}=useApp()
+ const [anon,A]=useState(false),[k,K]=useState(0),[key,D]=useState(typeof sub==='string'?sub:'budget'),[student,S]=useState(c.students[0]?.id||'')
  const list=useMemo(()=>reports(p,r,c,anon,student),[p,r,c,anon,student])
  const [fileNames,SetFileNames]=useState(false),[working,Working]=useState(false)
  if(c.invalid)return <Panel title="문서 출력 보류"><Tip warn>미확보 객실 또는 경비 대상이 남아 있습니다. 위의 확인 버튼에서 조건을 수정하세요.</Tip></Panel>
@@ -696,9 +700,9 @@ function Documents(){
  <div className="toolbar"><p>{anon?'학교명, 개인명, 거래처, 사용자 지정 문구를 제외한 예산표입니다.':'전체 엑셀에는 명단과 선택 학생의 개인 안내가 포함됩니다. 외부 공유 전 익명 예산표를 선택하세요.'}</p>
  <div className="row"><Btn icon={Copy} onClick={()=>copy(plain(doc,k))}>복사</Btn><Btn icon={Download} onClick={()=>excel(false)}>엑셀</Btn><Btn icon={Printer} kind="primary" onClick={()=>window.print()}>인쇄 · PDF</Btn></div></div>
  </Panel>
- <div className={'paper box '+(doc.head.length>6?'landscape':'')}>
+ <div className={'paper box '+(['plan','request'].includes(doc.key)?'writingPaper ':'')+(doc.head.length>6?'landscape':'')}>
  <div className="printBrand"><Logo/></div>
- <h2>{doc.name}</h2><p>{doc.caption}</p><div className="unit">단위 {k?'천 원':'원'}</div>
+ <h2>{doc.name}</h2><p>{doc.caption}</p>{!['plan','request','schedule'].includes(doc.key)&&<div className="unit">단위 {k?'천 원':'원'}</div>}
  <Table cards cols={doc.head} compact>{convert(doc,k).map((row,i)=><tr key={i} className={row[0]==='합계'?'total':''}>{row.map((v,j)=><td key={j}>{show(v)}</td>)}</tr>)}</Table>
  {!doc.rows.length&&<Empty>현재 차수에 표시할 자료가 없습니다.</Empty>}
  <p>{doc.notes}</p>
@@ -762,4 +766,58 @@ function QuoteModal({original}){
  {['hotel','restaurant'].map((k,i)=><F key={k} name={i?'식당명':'숙소명'}><Text v={v[k]} set={n=>put(k,n)}/></F>)}
  {[['room','객실 1박'],['weekend','금·토 추가요금'],['normal','일반식 1식'],['special','특식 1식'],['snack','간식 1회'],['ride','교통비 총액']].map(([k,t])=><F key={k} name={t}><Num v={v[k]} set={n=>put(k,n)} disabled={locked(r,k==='weekend'?'room':k)} unit="원"/></F>)}
  </div></Modal>
+}
+function Teacher(){
+ const {p,r,c,edit,go,open,copy,sub,setSub}=useApp()
+ const form={...docDefaults(p,r),...r.draft}
+ const calendar=useMemo(()=>agenda(r,c),[r,c])
+ const [index,select]=useState(0)
+ const selected=calendar[index]||calendar[0],d=selected.d
+ const session=sessionAt(r,d)
+ const modify=(key,value)=>edit(v=>{v.sessions??={};v.sessions[d]??={};v.sessions[d][key]=value})
+ const update=(k,v)=>edit(t=>{t.draft??={};t.draft[k]=v})
+ const paper=k=>reports(p,r,c).find(doc=>doc.key===k)
+ const links=(k,title)=><div className="row" key={k}>
+  <Btn disabled={c.invalid} icon={Copy} onClick={()=>copy(plain(paper(k),false))}>{title} 복사</Btn>
+  <Btn disabled={c.invalid} kind="light" icon={FileText} onClick={()=>go(6,k)}>{title} 보기</Btn>
+ </div>
+ return <>
+ <div className="toolbar"><Seg list={['일정표','계획서·품의서']} v={sub} set={setSub}/><Tag>{calendar.filter(x=>x.count).length}일 · 총 {sum(calendar,x=>x.count)}회</Tag></div>
+ {!sub?<><Panel title="날짜별 훈련 일정" sub="구간별 훈련 횟수와 끼니를 바꾸면 연동된 경비도 함께 바뀝니다." action={links('schedule','일정표')}>
+ <div className="dateStrip">{calendar.map((x,i)=><button key={x.date} className={d===i?'current':''} onClick={()=>select(i)}>{short(x.date)}<b>{x.count?x.count+'회':'훈련 없음'}</b></button>)}</div>
+ <div className="agendaLayout">
+ <div className="timeline"><b>{short(selected.date,true)} · 참가 {selected.roster.length}명</b>
+ {selected.events.map(([time,title,detail],i)=><div key={i}><time>{time}</time><div><b>{title}</b><p>{detail}</p></div></div>)}
+ {!selected.events.length&&<Empty>등록된 일정이 없습니다.</Empty>}</div>
+ <div className="editor">
+ {['am','pm'].map((slot,i)=><div className="slot" key={slot}><Tick v={session[slot]} set={v=>modify(slot,v)}>{i?'오후':'오전'} 일정</Tick>
+ <Text type="time" aria-label={(i?'오후':'오전')+' 시각'} v={session[slot+'Time']||(i?'14:00':'09:00')} set={v=>{if(v)modify(slot+'Time',v)}}/>
+ <Text aria-label={(i?'오후':'오전')+' 내용'} v={session[slot+'Name']||''} placeholder={r.type.includes('대회')?'경기 내용':'수영훈련 내용'} set={v=>modify(slot+'Name',v)}/></div>)}
+ <F name="오늘의 훈련 장소"><Text v={session.site||''} placeholder={r.site||'기본 장소 사용'} set={v=>modify('site',v)}/></F>
+ <div className="two"><F name="추가 일정 시각"><Text type="time" v={session.noteTime||'16:00'} set={v=>modify('noteTime',v)}/></F><F name="추가 일정"><Text v={session.note||''} placeholder="예) 단체 사진 촬영" set={v=>modify('note',v)}/></F></div>
+ {c.night[d]?.arr.length>0&&<div className="two"><F name="저녁 활동 시각"><Text type="time" v={session.eveningTime||'20:00'} set={v=>modify('eveningTime',v)}/></F><F name="저녁 활동"><Text v={session.evening||''} placeholder="영상 분석 및 생활지도" set={v=>modify('evening',v)}/></F></div>}
+ <div className="row"><Btn onClick={()=>edit(t=>{if(t.sessions)delete t.sessions[d]})}>훈련 기본값 복원</Btn><Btn disabled={d===c.n} onClick={()=>{edit(t=>{t.sessions??={};t.sessions[d+1]={...session}});select(d+1)}}>다음 날로 복사</Btn></div>
+ </div></div>
+ {selected.events.some(([time])=>(d===0&&time<r.leave)||(d===c.n&&time>r.back))&&<Tip warn>이동 시간 밖에 있는 일정이 있습니다. 시각을 확인하세요.</Tip>}
+ </Panel>
+ <Panel title="오늘의 식사·간식" action={<Btn onClick={()=>go(2,1)}>전체 식사 일정</Btn>}>
+ <div className="four">{c.daily[d].entries.map((m,i)=><div className="mealEdit" key={i}><b>{(meals[i]||'간식')}</b>
+ <Text type="time" aria-label={(meals[i]||'간식')+' 시각'} v={session['meal'+i]||['07:30','12:00','18:00','17:00'][i]} set={v=>modify('meal'+i,v)}/>
+ <Sel aria-label={(meals[i]||'간식')+' 유형'} number v={m.kind} options={i===3?Array.from({length:11},(_,j)=>[j,j+'회']):mealTypes.map((n,j)=>[j,n]).filter(([j])=>!i||j!==4)} set={kind=>edit(t=>adjustMeal(t,d,i,{kind,rate:null}))}/>
+ <button className="textLink" onClick={()=>open(<MealModal d={d} i={i}/>)}>{m.kind?m.list.length+'명 · '+won(m.total):'상세 설정'}</button></div>)}</div>
+ </Panel><Tip>경비 계산에서 ‘실제 훈련일’, ‘훈련 횟수’, ‘개인 훈련일’, ‘개인 훈련 횟수’를 선택해야 일정이 반영됩니다. 고정 횟수로 입력한 항목은 유지합니다.</Tip>
+ </>:<>
+ <Panel title="학교 결재용 운영 계획서" sub="참가 명단, 학교·학년과 인솔자, 일정, 숙식, 경비를 현재 계획에서 가져옵니다." action={links('plan','계획서')}>
+ <div className="two">{[['school','학교명'],['lead','담당자'],['title','계획서 제목'],['purpose','목적'],['policy','운영 방침'],['safety','안전 관리'],['expected','기대 효과'],['memo','특이 사항']].map(([k,title],i)=><F name={title} key={k} wide={i===2||k==='safety'}>{i<3?<Text v={form[k]} set={v=>update(k,v)}/>:<textarea rows={3} value={form[k]} onChange={e=>update(k,e.target.value)}/>}</F>)}</div>
+ </Panel>
+ <Panel title="지출 품의서" action={links('request','품의서')}>
+ <F name="품의 제목"><Text v={form.request} set={v=>update('request',v)}/></F>
+ <div className="two"><F name="관련 문서 (선택)"><Text v={form.reference} set={v=>update('reference',v)}/></F><F name="실제 붙임 목록"><Text v={form.attachments} set={v=>update('attachments',v)}/></F></div>
+ <div className="summary">금{won(c.total)} <b>금{hangulMoney(c.total)}</b></div>
+ <div className="row"><Btn disabled={c.invalid} onClick={()=>copy(plain(paper('budget'),false))}>산출 내역 복사</Btn><Btn disabled={c.invalid} onClick={()=>copy(plain(paper('fund'),false))}>재원별 배정 복사</Btn></div>
+ {c.gap>0&&<Tip warn>미충당 {won(c.gap)} · 예산 확보 여부를 확인하세요.</Tip>}
+ <Tip>초안을 복사하거나 문서 출력에서 엑셀·인쇄용 PDF로 저장할 수 있습니다. 전자결재 시스템에 자동 제출되지 않습니다.</Tip>
+ </Panel>
+ </>}
+ </>
 }

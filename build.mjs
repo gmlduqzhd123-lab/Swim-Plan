@@ -13,6 +13,6 @@ writeFileSync(dir+'/SwimPlan.html',html.replace('</html>','<!--\n'+licenses.repl
 mkdirSync('docs',{recursive:true})
 writeFileSync('docs/index.html',readFileSync(dir+'/SwimPlan.html'))
 const files={}
-for(const file of ['ui.jsx','engine.mjs','pool.jsx','reports.mjs','store.mjs','style.css','build.mjs','package.json','package-lock.json','engine.test.mjs','check.mjs','README.md','THIRD_PARTY.txt'])if(existsSync(file))files['SwimPlan/'+file]=readFileSync(file)
+for(const file of ['ui.jsx','teacher.mjs','engine.mjs','pool.jsx','reports.mjs','store.mjs','style.css','build.mjs','package.json','package-lock.json','engine.test.mjs','check.mjs','README.md','THIRD_PARTY.txt'])if(existsSync(file))files['SwimPlan/'+file]=readFileSync(file)
 writeFileSync(dir+'/SwimPlan-source.zip',zipSync(files))
 console.log('SwimPlan ready · '+Math.round(html.length/1024)+' KB')

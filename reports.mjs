@@ -1,3 +1,4 @@
+import {teacherDocs} from './teacher.mjs'
 import {zipSync,strToU8} from 'fflate'
 import {cats,fmt,won,sum,calculate,meals,mealTypes,short,staff,rideCost} from './engine.mjs'
 export function reports(p,r,c,anon=false,personId=''){
@@ -58,6 +59,7 @@ export function reports(p,r,c,anon=false,personId=''){
  const x=c.students.find(x=>x.id===personId)||c.students[0]
  add('parent','학부모 안내용 개인 경비',['선수','구분','금액'],x?[...x.costs.flatMap((v,i)=>v?[[x.name,cats[i],v]]:[]),[x.name,'총 소요액',x.total],[x.name,'예상 지원액',x.aid],[x.name,'미충당액',x.due],...(x.direct?[[x.name,'별도 교통비 (소요액 외)',x.direct]]:[]),[x.name,'학부모 예상 부담액',r.family?x.family:'미정']]:[],'예산 검토용입니다. 실제 납부 금액은 학교의 별도 안내를 확인해 주세요.')
  add('grant','특별훈련비 지원 요청 자료',['지출 항목','소요액','확정 재원 배정액','추가 필요액'],[...cats.flatMap((t,i)=>c.by[i]?[ [t,c.by[i],c.given[i],c.by[i]-c.given[i]] ]:[]),['합계',c.total,c.payable,c.gap]],'추가 필요액은 확정 예산을 반영한 추계입니다. 신청 중인 재원은 제외했습니다.')
+ for(const args of teacherDocs(p,r,c,budget))add(...args)
  add('daily','일자별 세부 산출 내역',['항목','내역','금액'],c.lines.map(l=>[cats[l.cat],l.desc,l.amount]))
  return docs
 }
@@ -67,6 +69,7 @@ export const convert=(doc,k)=>doc.rows.map(row=>row.map((v,i)=>typeof v==='numbe
 export const show=v=>typeof v==='number'?v.toLocaleString('ko-KR',{maximumFractionDigits:3}):v
 export function plain(doc,k){
  const data=convert(doc,k)
+ if(['plan','request'].includes(doc.key))return [doc.name,doc.caption,...data.map(row=>row.join('  ')),doc.notes].join('\n')
  return [doc.name+' (단위 '+(k?'천 원':'원')+')',doc.caption,doc.head.join('\t'),...data.map(row=>row.map(show).join('\t')),doc.notes].filter(Boolean).join('\n')
 }
 const esc=s=>String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
@@ -87,7 +90,7 @@ export function exportExcel(docs,k){
  put('xl/styles.xml','<styleSheet xmlns="'+ns+'"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.000"/></numFmts><fonts count="4">'+fonts.map(([color,size,b])=>'<font>'+(b?'<b/>':'')+'<sz val="'+size+'"/><color rgb="FF'+color+'"/><name val="맑은 고딕"/></font>').join('')+'</fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'+['175BD1','E7EFFF'].map(v=>'<fill><patternFill patternType="solid"><fgColor rgb="FF'+v+'"/><bgColor indexed="64"/></patternFill></fill>').join('')+'</fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8">'+styles.map(([font,fill,num])=>'<xf numFmtId="'+num+'" fontId="'+font+'" fillId="'+fill+'" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>').join('')+'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
  docs.forEach((d,i)=>{
   const data=convert(d,k),rows=[[d.name+'   (단위 '+(k?'천 원':'원')+')'],[d.caption],d.head,...data,[d.notes]]
-  const widths=d.head.map((x,j)=>Math.min(52,Math.max(15,width(x)+4,...data.map(r=>width(r[j])+5),d.head.length<4?30:0)))
+  const widths=d.head.map((x,j)=>(['plan','request'].includes(d.key)?[20,79][j]:Math.min(52,Math.max(15,width(x)+4,...data.map(r=>width(r[j])+5),d.head.length<4?30:0))))
   const cols=widths.map((w,j)=>'<col min="'+(j+1)+'" max="'+(j+1)+'" width="'+w+'" customWidth="1"/>').join('')
   const body=rows.map((row,y)=>{
    const total=row[0]==='합계',height=y<2||y===rows.length-1?40:Math.min(360,Math.max(26,...row.map((v,j)=>Math.ceil(width(v)/(widths[j]-3))*18+6)))

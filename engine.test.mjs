@@ -195,3 +195,15 @@ test('용도 제한과 예약 반영 가용액',()=>{
  const x=E.cashflow(r,calculate(p),r.start)
  assert.equal(x.unrestricted,70000);assert.equal(x.daily,10000);assert.equal(x.restricted,5000000)
 })
+test('기안 금액과 일정 연동',async()=>{
+ const {hangulMoney}=await import('./teacher.mjs')
+ assert.equal(hangulMoney(8803000),'팔백팔십만삼천원정')
+ assert.equal(hangulMoney(100010001),'일억일만일원정')
+ const [p,r]=run();r.items.push(item(6,'훈련 횟수',50000))
+ const v=calculate(p).total
+ r.sessions={1:{pm:false,amName:'접영 집중'}}
+ const c=calculate(p),docs=reports(p,r,c)
+ assert.equal(c.total,v-50000)
+ assert.match(plain(docs.find(x=>x.key==='plan'),false),/접영 집중/)
+ assert(plain(docs.find(x=>x.key==='request'),false).includes(hangulMoney(c.total)))
+})
