@@ -491,3 +491,26 @@ nav button{min-height:41px;padding-block:10px}
 .yearBar .progress div{height:100%;background:#36ead6}
 @media(max-width:550px){.yearBar{padding:16px;grid-template-columns:1fr;gap:12px}.yearBar>div:nth-child(2){display:flex;align-items:center;justify-content:space-between}.yearBar>div:nth-child(2) h2{margin:0;font-size:18px}}
 @media print{.noPrint{display:none!important}}
+.cloudBar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:flex-end;margin-top:-9px}
+.cloudBar button{display:inline-flex;align-items:center;gap:7px;color:#415d84;font-size:13px;background:white;border:1px solid #dae4f2;padding:7px 11px;border-radius:10px}
+.cloudBar button:hover{background:#f2f8ff;color:#155edc}
+.cloudBar span{font-size:12px;color:#657891;padding-left:8px;border-left:1px solid #d3deef}
+.cloudBar svg,.cloudBar b{color:#1e5dc7}
+.cloudBar.ready span,.cloudBar.ready svg{color:#008667}
+.cloudBar:is(.paused,.conflict,.offline,.network,.token) button:first-child{background:#fff5e8;border-color:#f5cf95}
+.cloudBar:is(.paused,.conflict,.offline,.network,.token) span{color:#a6420d}
+.syncHero{display:flex;gap:12px;align-items:center;background:#ecf5ff;border:1px solid #d4e7ff;border-radius:13px;padding:16px;color:#134db1}
+.syncHero p{font-size:12px;margin-top:4px;overflow-wrap:anywhere}
+.syncAlert{color:#9c3b14;background:#fff3e1;border:1px solid #f5d5b3;padding:13px;border-radius:12px;font-size:14px}
+.authGuide{display:flex;flex-direction:column;gap:6px}
+.authGuide a{color:#155edc;font-weight:700}
+.lockedScreen{min-height:100dvh;display:grid;place-items:center;padding:20px;background:linear-gradient(155deg,#eef7ff,#f8fbff 55%,#e8fcf9)}
+.lockedScreen form{width:min(100%,400px);padding:30px;box-shadow:0 16px 65px #16489212}
+.lockMark{background:#155edc;color:white;width:54px;height:54px;border-radius:19px;display:grid;place-items:center}
+@media screen and (max-width:670px){
+ .cloudBar{margin-top:-3px;justify-content:space-between;gap:4px}
+ .cloudBar button{font-size:12px;padding:8px 9px;gap:5px}
+ .cloudBar span{font-size:11px;padding-left:5px}
+ .lockedScreen{grid-template-columns:minmax(0,1fr)}
+ .lockedScreen form{padding:21px}
+}

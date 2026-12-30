@@ -3,10 +3,11 @@ import {createRoot} from 'react-dom/client'
 import {produce} from 'immer'
 import {LayoutDashboard,Users,Hotel,Calculator,Wallet,ReceiptText,Files,ChevronDown,ChevronRight,ChevronLeft,Plus,Minus,Undo2,CloudCheck,Database,HelpCircle,CalendarDays,MapPin,Pencil,ArrowRight,ArrowUpRight,Download,Upload,Copy,Trash2,X,Check,FileText,CircleAlert,UserPlus,Settings2,ArrowRightLeft,Utensils,Bus,Lock,LockOpen,Coins,HandCoins,UserRound,ChartPie,ArrowDownToLine,Save,ClipboardList,ClipboardPaste,Printer,FileSpreadsheet,CheckCircle2,AlertTriangle,Phone,Menu,FolderOpen,Scale,RefreshCw,SlidersHorizontal,Info,Eye,Table2,FolderPlus,CalendarRange,ChevronUp,LifeBuoy,BedDouble,RotateCcw,Landmark,Filter,ChartNoAxesCombined,ArrowDown,Paperclip,BadgeCheck,Ticket} from 'lucide-react'
 import {id,fmt,won,sum,clamp,day,today,days,short,cats,colors,modes,meals,mealTypes,split,person,participant,roomType,item,fund,phase,initial,active,addPerson,changeDates,group,staff,members,menuAt,nightRate,roomsFor,cost,allocate,sourcesFor,calculate,changeGuests,compareGuests,adjustMeal,propose,reverse,mergeRoster,identity,setEventDefaults,sessionAt,payers,rideCost,outsideRide,cashflow,priceReview,raceSummary} from './engine.mjs'
-import {read,save,download,backup,restore,snapshots,clearSnapshots,validate} from './store.mjs'
+import {read,save,download,backup,restore,snapshots,clearSnapshots,validate,currentDevice,recoverFile,forgetSession} from './store.mjs'
 import {reports,exportExcel,plain,convert,show,familyFile,familyArchive} from './reports.mjs'
 import {agenda,docDefaults,hangulMoney} from './teacher.mjs'
 import {seasonOf,season} from './season.mjs'
+import {useCloud,CloudPanel,CloudBar,Unlock,UnlockFile} from './sync.jsx'
 import Pool from './pool.jsx'
 
 const nav=['종합 현황','참가자 관리','숙박·식사','경비 계산','예산 설계','지출 정산','문서 출력','일정·기안','대회 관리','연간 예산']
@@ -54,7 +55,7 @@ function PhaseSelect(){
  const {p,r,choosePhase,open}=useApp()
  return <div className="phaseSelect"><select aria-label="차수 선택" value={r.id} onChange={e=>e.target.value==='add'?open(<EditPhase add/>):choosePhase(e.target.value)}>{p.phases.map(x=><option key={x.id} value={x.id}>{x.label} · {x.type}</option>)}<option value="add">＋ 차수 추가</option></select><ChevronDown size={15}/></div>
 }
-function App({data,failed,recovered,damaged}){
+function App({data,failed,recovered,damaged,lock}){
  const [reminded,remind]=useState(false)
  const [db,setDb]=useState(data),[page,setPage]=useState(0),[sub,setSub]=useState(0),[modal,open]=useState(null),[note,setNote]=useState(''),[saved,setSaved]=useState(failed?'error':'ok'),[drawer,setDrawer]=useState(false)
  const writing=useRef(false)
@@ -64,9 +65,16 @@ function App({data,failed,recovered,damaged}){
   return ()=>window.removeEventListener('beforeunload',leaving)
  },[])
  const timer=useRef(),history=useRef([]),last=useRef(0),files=useRef(null),version=useRef(0)
+ const cloud=useCloud({db,saved,modal,lock,replace:next=>{
+  history.current=[];last.current=0;version.current++
+  setDb(next);open(null);setDrawer(false)
+  if(!next.plans.some(p=>p.id===db.id)){setPage(0);setSub(0)}
+  notify('GitHub의 최신 자료를 기기에 저장했습니다.')
+ }})
  const p=db.plans.find(x=>x.id===db.id)||db.plans[0],r=active(p),c=useMemo(()=>calculate(p,r),[p,r])
  function notify(t){setNote(t);clearTimeout(timer.current);timer.current=setTimeout(()=>setNote(''),3200)}
  function persist(next){
+  if(cloud.saving.current){notify('동기화 중입니다. 잠시 후 다시 입력하세요.');return}
   if(saved==='conflict'){notify('다른 탭의 변경 사항을 먼저 불러오세요.');return}
   try{for(const plan of next.plans)if(!db.plans.includes(plan))validate({plans:[plan]})}catch{notify('계산할 수 없는 변경입니다. 직전 상태를 유지합니다.');return}
   setDb(next);if(failed)return
@@ -91,6 +99,7 @@ function App({data,failed,recovered,damaged}){
  function undo(){if(!history.current.length)return;persist(history.current.pop());close();notify('마지막 변경을 취소했습니다.')}
  const choosePhase=k=>{commit(a=>{a.selected=k},true);close();window.scrollTo(0,0)}
  async function copy(text){try{await navigator.clipboard.writeText(text);notify('클립보드에 복사했습니다.')}catch{open(<Modal title="내용 복사"><textarea rows={14} readOnly value={text} onFocus={e=>e.target.select()}/></Modal>)}}
+ const confirmRestore=loaded=>open(<Confirm title="계획 복원" text="복원" kind="primary" action={()=>{commit((a,b,d)=>{importCopies(d,loaded)});go(0)}}>기존 자료를 유지하고 백업에서 계획 {loaded.length}개를 새로 추가합니다.</Confirm>)
  const ctx={p,r,c,db,saved,remind,commit,edit,open,close,go,notify,copy,sub,setSub,choosePhase}
  const Pages=[Home,Participants,Lodging,Costs,Budget,Spending,Documents,Teacher,Races,Annual], Page=Pages[page]
  const current=!!history.current.length
@@ -102,17 +111,21 @@ function App({data,failed,recovered,damaged}){
  <button className="project" onClick={()=>{open(<PlanList/>);setDrawer(false)}}><FolderOpen size={18}/><span>{p.name||'새 계획'}</span><ChevronDown size={15}/></button>
  <nav>{nav.map((n,i)=>{const I=icons[i];return <button key={n} onClick={()=>go(i)} aria-current={page===i?'page':undefined} className={page===i?'active':''}><I size={20}/>{n}</button>})}</nav>
  <div className="sideFoot"><button onClick={()=>open(<Backup files={files}/>)}><Database size={18}/>백업 및 복원</button><button onClick={()=>open(<Guide/>)}><HelpCircle size={18}/>사용 가이드</button>
- <div className="status"><i className={saved}/>{saved==='ok'?'이 기기에 저장됨':saved==='pending'?'저장 중':'저장 오류 · 백업 필요'}<small className="push">v2.0</small></div></div>
+ <div className="status"><i className={saved}/>{saved==='ok'?'이 기기에 저장됨':saved==='pending'?'저장 중':'저장 오류 · 백업 필요'}<small className="push">v2.1</small></div></div>
  </aside>
  <input type="file" ref={files} hidden accept=".json,application/json" onChange={async e=>{
  const file=e.target.files[0];e.target.value='';if(!file)return
  try{
-  const loaded=restore(await file.text())
-  open(<Confirm title="계획 복원" text="복원" kind="primary" action={()=>{commit((a,b,d)=>{importCopies(d,loaded)});go(0)}}>기존 자료를 유지하고 백업에서 계획 {loaded.length}개를 새로 추가합니다.</Confirm>)
+  const raw=await file.text(),value=JSON.parse(raw)
+  if(value.sealed){
+   try{confirmRestore(await recoverFile(value))}
+   catch{open(<UnlockFile file={value} Dialog={Modal} done={confirmRestore}/>)}
+  }else confirmRestore(restore(raw))
  }catch{notify('올바른 스윔플랜 백업 파일을 선택해 주세요.')}
  }}/>
  <main><div className="wrap">
  <header><div className="hgroup"><span className="mobile"><Icon i={Menu} title="메뉴 열기" onClick={()=>setDrawer(true)}/></span><h1>{nav[page]}</h1>{page!==0&&<PhaseSelect/>}</div><div className="row"><Icon i={Undo2} title="실행 취소" disabled={!current} onClick={undo}/><Btn kind="light hideSmall" icon={FolderOpen} onClick={()=>open(<PlanList/>)}>계획 관리</Btn><Btn icon={Plus} kind="primary" onClick={()=>open(<NewPlan/>)}>새 계획</Btn></div></header>
+ <CloudBar cloud={cloud}/>
  {page===5&&!reminded&&c.spent>0&&<Tip>영수증과 지출은 이 브라우저에 저장됩니다. 큰 변경 뒤에 <button onClick={()=>{backup(db);remind(true)}}>지금 백업</button> · <button onClick={()=>remind(true)}>나중에</button></Tip>}
  {saved==='pending'&&<div className="writing" role="status">기기에 저장 중</div>}
  {saved==='conflict'&&<Tip warn>다른 탭에서 먼저 저장했습니다. 이 탭의 변경은 저장되지 않았습니다. <button onClick={()=>backup(db)}>이 탭 사본 저장</button> · <button onClick={()=>location.reload()}>최신 자료 불러오기</button></Tip>}
@@ -125,13 +138,13 @@ function App({data,failed,recovered,damaged}){
  <Page key={p.id+r.id+page}/>
  </div></main>
  <div className="mobileNav">{[0,1,2,3,4,5,6].map((n,i)=>{const I=icons[n];return <button className={page===n?'on':''} key={i} onClick={()=>go(n)}><I size={19}/>{['현황','참가자','숙식','경비','예산','정산','문서'][i]}</button>})}</div>
- {modal}{note&&<div className="toast" role="status">{note}</div>}
+ {modal}{cloud.shown&&<CloudPanel cloud={cloud} Dialog={Modal}/>}{note&&<div className="toast" role="status">{note}</div>}
  </div></Ctx.Provider>
 }
 function Backup({files}){
  const {db,commit,go,open,notify,remind}=useApp(),[versions,V]=useState([])
  useEffect(()=>{snapshots().then(V).catch(()=>{})},[])
- return <Modal title="백업 및 복원"><Tip>모든 계획, 명단, 지출과 영수증을 JSON 파일 하나에 저장합니다. 개인정보가 포함되므로 안전한 곳에 보관하세요.</Tip><div className="two"><Btn kind="primary" icon={Download} onClick={()=>{backup(db);remind(true)}}>전체 백업 저장</Btn><Btn icon={Upload} onClick={()=>files.current.click()}>백업 파일 불러오기</Btn></div><p>이 기기에서 같은 브라우저와 파일 경로를 이용하세요. 파일을 이동하거나 브라우저 데이터를 지우기 전에 백업하세요. 복원은 기존 계획을 유지합니다. 큰 변경이나 지출 입력 뒤에는 파일 백업을 권장합니다.</p>
+ return <Modal title="백업 및 복원"><Tip>모든 계획, 명단, 지출과 영수증을 JSON 파일 하나에 저장합니다. {currentDevice()?'현재 동기화 암호로 백업을 암호화합니다.':'현재 기기 전용 백업은 암호화되지 않습니다. 안전한 곳에 보관하세요.'}</Tip><div className="two"><Btn kind="primary" icon={Download} onClick={()=>{backup(db);remind(true)}}>전체 백업 저장</Btn><Btn icon={Upload} onClick={()=>files.current.click()}>백업 파일 불러오기</Btn></div><p>이 기기에서 같은 브라우저와 파일 경로를 이용하세요. 파일을 이동하거나 브라우저 데이터를 지우기 전에 백업하세요. 복원은 기존 계획을 유지합니다. 큰 변경이나 지출 입력 뒤에는 파일 백업을 권장합니다.</p>
  <div className="rule"/><h3>이 기기의 최근 저장본</h3>
  <p>최대 5개를 보관합니다. 삭제한 자료와 증빙도 포함될 수 있어 공용 기기에서는 기록도 지워 주세요.</p>
  {versions.map((x,i)=><div className="listItem" key={i}><div><b>{x.data.plans.find(t=>t.id===x.data.id)?.name}</b><p>{new Date(x.at).toLocaleString('ko-KR')} · 계획 {x.data.plans.length}개</p></div><Btn onClick={()=>backup(x.data)}>파일 저장</Btn><Btn onClick={()=>open(<Confirm title="저장본 복구" text="사본 복구" kind="primary" action={()=>{const list=restore(JSON.stringify({plans:x.data.plans,schema:1,activeId:x.data.id,annual:x.data.annual}));commit((a,b,q)=>{importCopies(q,list)});go(0)}}>기존 계획을 유지하고 선택한 저장본의 모든 계획을 복원합니다.</Confirm>)}>복구</Btn></div>)}
@@ -147,7 +160,8 @@ function Guide(){
  ['정산과 출력','실제 지출은 계획액과 구분해서 기록합니다. 문서 출력에서 엑셀로 저장하거나 인쇄 창에서 PDF로 저장할 수 있습니다.'],
  ['일정·기안','오전·오후 훈련과 식사 일정을 편집한 뒤 계획서·품의서에서 학교명과 붙임을 확인하세요. 초안은 문서 출력에서 복사·저장할 수 있습니다.'],
  ['대회와 연간 예산','개인전·계영과 경기장 이동 비용을 등록하세요. 연간 예산은 이 브라우저에 저장된 행사를 기준으로 집계합니다. 복사·복원한 계획은 포함 여부를 확인하세요.'],
- ['자료 보관','공용 PC에서는 사용 후 계획을 삭제하고 창을 닫으세요. 자동 저장은 이 브라우저에서만 작동합니다. 장치 변경 전 백업을 권장합니다.']
+ ['GitHub 동기화','PC에서 GitHub 동기화를 먼저 연결하고 두 번째 기기에서 같은 암호로 최신 자료를 받으세요. 개별 토큰만 사용하고 자동 잠금 후에는 암호를 다시 입력하세요.'],
+ ['자료 보관','공용 PC에서는 사용 후 계획을 삭제하고 창을 닫으세요. 연결 전 자료는 이 브라우저에만 저장됩니다. 장치 변경 전 백업을 권장합니다.']
  ].map(([t,desc],i)=><div key={t}><b>{i+1}. {t}</b><p>{desc}</p></div>)}</div></Modal>
 }
 
@@ -721,13 +735,19 @@ function Documents(){
  </>
 }
 async function start(){
+ const root=createRoot(document.getElementById('root'))
+ function lock(){
+  forgetSession()
+  root.render(<Unlock done={props=>root.render(<App {...props} lock={lock}/>)}/>)
+ }
  let data,error=false,recovered=false,damaged
  try{
   const result=await read()
+  if(result.locked){lock();return}
   data=result.data;recovered=result.recovered;damaged=result.damaged;error=!!damaged
  }catch{error=true}
  if(!data){const p=initial();data={plans:[p],id:p.id}}
- createRoot(document.getElementById('root')).render(<App data={data} failed={error} recovered={recovered} damaged={damaged}/>)
+ root.render(<App lock={lock} data={data} failed={error} recovered={recovered} damaged={damaged}/>)
 }
 start()
 

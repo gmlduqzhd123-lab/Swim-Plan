@@ -1,4 +1,26 @@
 import {initial,active,cost,calculate,days,id,cats} from './engine.mjs'
+import {keyMaterial,derive,seal,unseal,publicData,error} from './vault.mjs'
+let safe=null,pair=null
+export function forgetSession(){safe=null;pair=null}
+export const currentDevice=()=>safe
+export const currentPair=()=>pair
+export const currentVersion=()=>revision
+export const idleStore=()=>queue
+export async function prepareDevice(pass){
+ if(!store||blocked)throw error('storage')
+ const material=await keyMaterial(pass)
+ return {material,keys:await derive(material)}
+}
+async function encode(data,device){
+ const wrapper=await seal(device.keys,'device',publicData(data))
+ return {...wrapper,revision:data.revision,savedAt:data.savedAt}
+}
+async function decode(data){
+ if(!data?.sealed)return data
+ if(!safe)throw error('locked')
+ const inner=await unseal(safe.keys,'device',data)
+ return {...inner,revision:data.revision,savedAt:data.savedAt}
+}
 const key=globalThis.location?.protocol==='file:'?'swimplan-offline-v1':'swimplan-Swim-Plan-v1'
 function db(){
  return new Promise((resolve,reject)=>{
@@ -27,8 +49,9 @@ export function validate(data){
 }
 export async function snapshots(){
  if(!store)return []
- const history=await get('history')||[]
- return history.filter(s=>{try{return !!validate(s.data)}catch{return false}})
+ const history=await get('history')||[],valid=[]
+ for(const s of history)try{valid.push({at:s.at,data:validate(await decode(s.data))})}catch{}
+ return valid
 }
 export async function read(){
  let current
@@ -42,6 +65,7 @@ export async function read(){
  if(store)current=await get('data')
  revision=version(current)
  if(!current)return {}
+ if(current.sealed||current.cipher)return {locked:true}
  try{return {data:validate(current)}}
  catch{
   const last=(await snapshots())[0]
@@ -50,9 +74,36 @@ export async function read(){
   return {damaged:current}
  }
 }
-async function write(data){
+export async function unlock(pass){
+ const s=await get('data')
+ const material=await keyMaterial(pass),keys=await derive(material,s.salt)
+ let data
+ try{data=validate(await unseal(keys,'device',s))}catch{
+  // A valid older encrypted copy can be recovered only under the same passphrase.
+  const h=await get('history')||[]
+  for(const item of h){
+   try{data=validate(await unseal(keys,'device',item.data));break}catch{}
+  }
+  if(!data)throw error('locked')
+  safe={material,keys};pair=null;revision=version(s)
+  return {data,recovered:true}
+ }
+ const sync=await get('pair')
+ pair=sync?await unseal(keys,'pair/'+s.revision,sync):null
+ safe={material,keys};revision=version(s)
+ return {data}
+}
+async function write(data,options={}){
  if(blocked)throw conflict()
+ if(options.expected!==undefined&&options.expected!==revision)throw error('changed')
+ const device=options.device||safe
+ const link='pair' in options?options.pair:pair?{...pair,dirty:true}:null
  const next={...data,revision:id(),savedAt:Date.now()}
+ if(device&&(!store||local))throw error('storage')
+ if(device&&!safe){
+  // Do not silently leave a second, legacy plaintext store on this origin.
+  try{if(localStorage.getItem(key))throw error('legacy')}catch(e){throw e.code==='legacy'?e:error('storage')}
+ }
  if(local){
   const update=()=>{
    if(version(JSON.parse(localStorage.getItem(key)))!==revision){blocked=true;throw conflict()}
@@ -62,13 +113,23 @@ async function write(data){
   return navigator.locks.request(key,update)
  }
  if(!store)throw Error('db')
+ let converted=null
+ const writable=device?await encode(next,device):next
+ const config=device&&link?await seal(device.keys,'pair/'+next.revision,link):null
+ if(device&&!safe){
+  converted=[]
+  for(const s of await snapshots())converted.push({at:s.at,data:await encode(s.data,device)})
+  const existing=await get('data')
+  if(existing)converted.unshift({at:existing.savedAt||Date.now(),data:await encode(existing,device)})
+ }
  return new Promise((res,rej)=>{
   const tx=store.transaction('plans','readwrite'),box=tx.objectStore('plans')
   const request=box.get('data')
   request.onsuccess=()=>{
    const old=request.result
    if(version(old)!==revision){blocked=true;tx.abort();return}
-   if(old){
+   if(converted)box.put(converted.slice(0,5),'history')
+   else if(old){
     const q=box.get('history')
     q.onsuccess=()=>{
      const items=q.result||[]
@@ -76,14 +137,15 @@ async function write(data){
      box.put([{at:old.savedAt||Date.now(),data:old},...tail].slice(0,5),'history')
     }
    }
-   box.put(next,'data')
+   box.put(writable,'data')
+   if(config)box.put(config,'pair');else box.delete('pair')
   }
-  tx.oncomplete=()=>{revision=next.revision;res()}
+  tx.oncomplete=()=>{revision=next.revision;safe=device;pair=link;res()}
   tx.onabort=()=>rej(blocked?conflict():tx.error||Error('write'))
  })
 }
-export function save(data){
- const task=queue.then(()=>write(data))
+export function save(data,options){
+ const task=queue.then(()=>write(data,options))
  queue=task.catch(()=>{})
  return task
 }
@@ -99,8 +161,15 @@ export function download(blob,name){
  a.href=url;a.download=name.replace(/[<>:"/\\|?*]/g,'_');document.body.appendChild(a);a.click();a.remove()
  setTimeout(()=>URL.revokeObjectURL(url),30000)
 }
-export function backup(data){
- download(new Blob([JSON.stringify({schema:1,plans:data.plans,activeId:data.id,annual:data.annual})],{type:'application/json'}),'SwimPlan_'+new Date().toISOString().slice(0,19).replaceAll(':','-')+'_백업.json')
+export async function backup(data){
+ const file={schema:1,plans:data.plans,activeId:data.id,annual:data.annual}
+ const output=safe?await seal(safe.keys,'backup',file):file
+ download(new Blob([JSON.stringify(output)],{type:'application/json'}),'SwimPlan_'+new Date().toISOString().slice(0,19).replaceAll(':','-')+(safe?'_암호화':'')+'_백업.json')
+}
+export async function recoverFile(value,password){
+ const keys=password?await derive(await keyMaterial(password),value.salt):safe?.keys
+ if(!keys)throw error('locked')
+ return restore(JSON.stringify(await unseal(keys,'backup',value)))
 }
 export function restore(raw){
  let d=JSON.parse(raw,(k,v)=>{
