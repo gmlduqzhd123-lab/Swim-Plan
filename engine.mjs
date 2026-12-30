@@ -75,7 +75,7 @@ export function changeDates(r,start,end){
  for(const d of Object.keys(r.menu))if(+d>n)delete r.menu[d]
  for(const d of Object.keys(r.manual))if(+d>=n)delete r.manual[d]
 }
-export const group=x=>(x.role==='학생'?'학생':'인솔')+' '+x.sex
+export const group=x=>!x?'공실':(x.role==='학생'?'학생':'인솔')+' '+x.sex
 export const staff=x=>x.role!=='학생'
 export function members(p,r){
  const n=days(r.start,r.end)
@@ -86,7 +86,7 @@ export function menuAt(r,d){
  const present=i=>((d>0||r.leave<=['08:00','13:00','19:00'][i])&&(d<n||r.back>=['07:00','12:00','18:00'][i]))
  const training=day(r.start,d)>=r.trainStart&&day(r.start,d)<=r.trainEnd
  const row=r.menu[d]||{}
- return [0,1,2,3].map(i=>({kind:i===3?(training?r.snacks:0):present(i)?(i===0&&r.breakfast&&d?4:1):0,rate:null,shop:'',skip:[],...row[i]}))
+ return [0,1,2,3].map(i=>({kind:r.type==='관내훈련'?(i===3&&(r.weekly||!Object.keys(r.menu).length)&&training&&days(r.trainStart,day(r.start,d))%7===0?(r.snacks||1):0):i===3?(training?r.snacks:0):present(i)?(i===0&&r.breakfast&&d?4:1):0,rate:null,shop:'',skip:[],...row[i]}))
 }
 export function nightRate(t,date,n){
  return t.rate+([5,6].includes(new Date(date+'T12:00:00Z').getUTCDay())?t.weekend:0)+Math.max(0,n-t.beds)*t.extra
@@ -146,12 +146,26 @@ export function roomsFor(r,who,d,strategy=r.strategy,manual=true,cache=new Map()
  }
  const needed=sum([...new Set(arr.map(group))],g=>Math.ceil(arr.filter(x=>group(x)===g).length/Math.max(1,...r.rooms.map(t=>t.capacity))))
  const short=Math.max(1,needed-sum(r.rooms,t=>t.stock))
- if(!rows)return {date,arr,rows:[],missing:short,reset,total:0}
+ let missing=0
+ if(!rows){
+  const fallback=key+'-estimate'
+  if(!cache.has(fallback))cache.set(fallback,assignNight(r.rooms.map(t=>({...t,stock:0})),arr,date,'저렴'))
+  rows=cache.get(fallback)
+  if(!rows)return {date,arr,rows:[],missing:short,reset,total:0,unknown:true}
+  const stock=new Map(r.rooms.map(t=>[t.id,t.stock||Infinity]))
+  rows=rows.map(b=>{
+   stock.set(b.type,stock.get(b.type)-1)
+   const pending=stock.get(b.type)<0
+   if(pending)missing++
+   return {...b,pending}
+  })
+  missing=missing||short
+ }
  rows=rows.map(b=>{
   const t=r.rooms.find(t=>t.id===b.type)
   return {...b,ids:[...b.ids],name:t.name,rate:b.price??nightRate(t,date,b.ids.length),g:group(arr.find(x=>b.ids.includes(x.id)))}
  })
- return {date,arr,rows,reset,total:sum(rows,b=>b.rate)}
+ return {date,arr,rows,reset,missing,pendingCost:sum(rows.filter(x=>x.pending),x=>x.rate),total:sum(rows,b=>b.rate)}
 }
 const detail=(rate,unit,count,each='')=>won(rate)+' × '+fmt(count)+unit+each
 export function cost(p,r){
@@ -164,7 +178,7 @@ export function cost(p,r){
  for(let d=0;d<=n;d++){
   if(d<n){
    const b=roomsFor(r,who,d,r.strategy,true,cache);night.push(b);roomCount+=b.rows.length
-   if(b.missing)warnings.push(short(b.date)+' 객실이 최소 '+b.missing+'실 부족하거나 배정 조건이 맞지 않아 해당 일자 숙박비가 미산정됐습니다.')
+   if(b.missing)warnings.push(short(b.date)+(b.unknown?' 객실 조건 확인 필요 · 숙박비 미산정':' 추천안 중 '+b.missing+'실 추가 확보 필요 · 예상 '+won(b.pendingCost)))
    if(b.reset)warnings.push(short(b.date)+' 변경된 참가자 또는 정원에 맞춰 자동 배정했습니다. 수동 배정을 다시 확인하세요.')
    for(const rm of b.rows){
     const targets=b.arr.filter(x=>rm.ids.includes(x.id))
@@ -193,6 +207,11 @@ export function cost(p,r){
  const extras=[]
  const before=r.items.filter(a=>a.mode!=='비율')
  for(const a of [...before,...r.items.filter(a=>a.mode==='비율')]){
+  if(a.only?.some(k=>!p.roster.some(x=>x.id===k))){
+   extras.push({...a,desc:'대상 재지정 필요',value:0})
+   warnings.push(a.name+' 경비의 기존 대상이 없어 금액을 보류했습니다. 경비 수정에서 대상을 다시 지정하세요.')
+   continue
+  }
   const targets=who.filter(x=>(a.target==='전체'||(a.target==='학생'?!staff(x):staff(x)))&&(a.only.length===0||a.only.includes(x.id))&&(a.cat!==4||x.ride))
   const names={'인원':'명','객실':'실·박','횟수':'회','총액':'건','일수':'일','비율':'%'}
   const count=({'인원':targets.length,'객실':roomCount,'횟수':a.count,'일수':n+1,'총액':1})[a.mode]??0
@@ -210,7 +229,7 @@ export function cost(p,r){
  if(who.some(x=>x.status==='예정'))warnings.push('참가 예정 인원도 계산에 포함했습니다.')
  if(r.hotelBudget&&by[0]>r.hotelBudget)warnings.push('숙박 예산을 '+won(by[0]-r.hotelBudget)+' 초과했습니다.')
  if(r.expenses.some(e=>!p.funds.some(f=>f.id===e.source&&f.state==='확정'&&(!f.phase||f.phase===r.id)&&(!f.cats.length||f.cats.includes(e.cat)))))warnings.push('지출에 연결된 재원이나 사용 범위를 다시 확인하세요.')
- return {who,kids,adults,n,night,daily,normal,special,snack,roomCount,lines,by,total,spentBy,spent,warnings,extras,invalid:night.some(x=>x.missing)}
+ return {who,kids,adults,n,night,daily,normal,special,snack,roomCount,lines,by,total,spentBy,spent,warnings,extras,unresolved:extras.some(x=>x.desc==='대상 재지정 필요'),invalid:night.some(x=>x.missing)||extras.some(x=>x.desc==='대상 재지정 필요')}
 }
 
 // Maximum flow keeps a restricted grant usable even when other sources overlap.
@@ -455,4 +474,24 @@ export function reverse(p,r,c){
   }
  }
  return {hotel,food,nights,count}
+}
+export function setEventDefaults(r){
+ const local=r.type==='관내훈련',single=r.start===r.end
+ r.menu={};r.manual={};r.breakfast=false
+ r.leave=local||single?'08:30':'14:00';r.back=local||single?'17:00':'16:00'
+ r.trainStart=day(r.start,local||single?0:1);r.trainEnd=r.end
+ r.weekly=local;r.snacks=local?1:2
+ for(const v of Object.values(r.people))v.stay=!local
+}
+export const identity=x=>[x.name,x.school,x.grade,x.sex,x.role].map(s=>String(s||'').trim().replaceAll(' ','')).join('|')
+export function mergeRoster(p,r,rows,replace){
+ const old=p.roster.slice(),used=new Set()
+ if(replace)p.roster=[]
+ for(const x of rows){
+  const match=replace&&old.find(y=>identity(x)===identity(y)&&!used.has(y.id))
+  if(match){
+   used.add(match.id);p.roster.push({...x,id:match.id})
+  }else addPerson(p,x,r)
+ }
+ if(replace)for(const phase of p.phases)for(const x of old)if(!used.has(x.id))delete phase.people[x.id]
 }

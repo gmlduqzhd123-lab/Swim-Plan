@@ -24,6 +24,25 @@ test('동계 훈련 기준 6박 7일과 2회 추계',()=>{
  assert.equal(calculate(p,p.phases[1]).budget,0)
  verify(c)
 })
+test('공실 수동 보관과 부족 객실 추계',()=>{
+ const [p,r]=run(),c=calculate(p)
+ r.manual[0]=[...c.night[0].rows,{ids:[],type:r.rooms[0].id}]
+ const x=calculate(p);assert.equal(x.total,5835000);assert.equal(x.people.find(y=>y.id==='unassigned').total,70000)
+ r.manual={};r.rooms[0].stock=5
+ const y=calculate(p);assert(y.invalid);assert.equal(y.total,5765000);assert.equal(sum(y.night,z=>z.pendingCost),420000)
+})
+test('교체 시 학생별 경비 보존과 미확인 대상 보류',()=>{
+ const p=initial(false),r=active(p)
+ r.items.push({...item(9,'인원',30000),only:[p.roster[0].id]})
+ const list=p.roster.map(x=>({...x,id:E.id()}))
+ E.mergeRoster(p,r,list,true);assert.equal(calculate(p).by[9],30000)
+ E.mergeRoster(p,r,list.slice(1),true);assert.equal(calculate(p).by[9],0);assert(calculate(p).invalid)
+})
+test('통학형 초기화',()=>{
+ const p=initial(false),r=active(p);changeDates(r,r.start,day(r.start,13));r.type='관내훈련'
+ E.setEventDefaults(r);const c=calculate(p)
+ assert.equal(c.by[0],0);assert.equal(c.by[1],0);assert.equal(c.by[3],110000)
+})
 test('관내 훈련과 합산',()=>{
  const [p,r]=run();const t=p.phases[2]
  const c=calculate(p,t)

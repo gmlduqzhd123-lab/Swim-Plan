@@ -2,8 +2,8 @@ import React,{useState,useMemo,useEffect,useRef,useContext,createContext} from '
 import {createRoot} from 'react-dom/client'
 import {produce} from 'immer'
 import {LayoutDashboard,Users,Hotel,Calculator,Wallet,ReceiptText,Files,ChevronDown,ChevronRight,ChevronLeft,Plus,Minus,Undo2,CloudCheck,Database,HelpCircle,CalendarDays,MapPin,Pencil,ArrowRight,ArrowUpRight,Download,Upload,Copy,Trash2,X,Check,FileText,CircleAlert,UserPlus,Settings2,ArrowRightLeft,Utensils,Bus,Lock,LockOpen,Coins,HandCoins,UserRound,ChartPie,ArrowDownToLine,Save,ClipboardList,ClipboardPaste,Printer,FileSpreadsheet,CheckCircle2,AlertTriangle,Phone,Menu,FolderOpen,Scale,RefreshCw,SlidersHorizontal,Info,Eye,Table2,FolderPlus,CalendarRange,ChevronUp,LifeBuoy,BedDouble,RotateCcw,Landmark,Filter,ChartNoAxesCombined,ArrowDown,Paperclip,BadgeCheck,Ticket} from 'lucide-react'
-import {id,fmt,won,sum,clamp,day,today,days,short,cats,colors,modes,meals,mealTypes,split,person,participant,roomType,item,fund,phase,initial,active,addPerson,changeDates,group,staff,members,menuAt,nightRate,roomsFor,cost,allocate,sourcesFor,calculate,changeGuests,compareGuests,adjustMeal,propose,reverse} from './engine.mjs'
-import {read,save,download,backup,restore} from './store.mjs'
+import {id,fmt,won,sum,clamp,day,today,days,short,cats,colors,modes,meals,mealTypes,split,person,participant,roomType,item,fund,phase,initial,active,addPerson,changeDates,group,staff,members,menuAt,nightRate,roomsFor,cost,allocate,sourcesFor,calculate,changeGuests,compareGuests,adjustMeal,propose,reverse,mergeRoster,identity,setEventDefaults} from './engine.mjs'
+import {read,save,download,backup,restore,snapshots,clearSnapshots,validate} from './store.mjs'
 import {reports,exportExcel,plain,convert,show} from './reports.mjs'
 import Pool from './pool.jsx'
 
@@ -50,15 +50,18 @@ function PhaseSelect(){
  const {p,r,choosePhase,open}=useApp()
  return <div className="phaseSelect"><select aria-label="차수 선택" value={r.id} onChange={e=>e.target.value==='add'?open(<EditPhase add/>):choosePhase(e.target.value)}>{p.phases.map(x=><option key={x.id} value={x.id}>{x.label} · {x.type}</option>)}<option value="add">＋ 차수 추가</option></select><ChevronDown size={15}/></div>
 }
-function App({data,failed}){
+function App({data,failed,recovered,damaged}){
  const [db,setDb]=useState(data),[page,setPage]=useState(0),[sub,setSub]=useState(0),[modal,open]=useState(null),[note,setNote]=useState(''),[saved,setSaved]=useState(failed?'error':'ok'),[drawer,setDrawer]=useState(false)
  const timer=useRef(),history=useRef([]),last=useRef(0),files=useRef(null),version=useRef(0)
  const p=db.plans.find(x=>x.id===db.id)||db.plans[0],r=active(p),c=useMemo(()=>calculate(p,r),[p,r])
  function notify(t){setNote(t);clearTimeout(timer.current);timer.current=setTimeout(()=>setNote(''),3200)}
  function persist(next){
-  setDb(next);setSaved('pending')
+  if(saved==='conflict'){notify('다른 탭의 변경 사항을 먼저 불러오세요.');return}
+  try{for(const plan of next.plans)if(!db.plans.includes(plan))validate({plans:[plan]})}catch{notify('계산할 수 없는 변경입니다. 직전 상태를 유지합니다.');return}
+  setDb(next);if(failed)return
+  setSaved('pending')
   const v=++version.current
-  save(next).then(()=>{if(version.current===v)setSaved('ok')},()=>{if(version.current===v)setSaved('error')})
+  save(next).then(()=>{if(version.current===v)setSaved('ok')},e=>{if(version.current===v)setSaved(e.stale?'conflict':'error')})
  }
  function commit(fn,skip=false){
   const next=produce(db,d=>{const a=d.plans.find(x=>x.id===p.id);fn(a,active(a),d)})
@@ -76,7 +79,7 @@ function App({data,failed}){
  function undo(){if(!history.current.length)return;persist(history.current.pop());close();notify('마지막 변경을 취소했습니다.')}
  const choosePhase=k=>{commit(a=>{a.selected=k},true);close();window.scrollTo(0,0)}
  async function copy(text){try{await navigator.clipboard.writeText(text);notify('클립보드에 복사했습니다.')}catch{open(<Modal title="내용 복사"><textarea rows={14} readOnly value={text} onFocus={e=>e.target.select()}/></Modal>)}}
- const ctx={p,r,c,db,commit,edit,open,close,go,notify,copy,sub,setSub,choosePhase}
+ const ctx={p,r,c,db,saved,commit,edit,open,close,go,notify,copy,sub,setSub,choosePhase}
  const Pages=[Home,Participants,Lodging,Costs,Budget,Spending,Documents], Page=Pages[page]
  const current=!!history.current.length
  return <Ctx.Provider value={ctx}>
@@ -98,9 +101,12 @@ function App({data,failed}){
  }}/>
  <main><div className="wrap">
  <header><div className="hgroup"><span className="mobile"><Icon i={Menu} title="메뉴 열기" onClick={()=>setDrawer(true)}/></span><h1>{nav[page]}</h1>{page!==0&&<PhaseSelect/>}</div><div className="row"><Icon i={Undo2} title="실행 취소" disabled={!current} onClick={undo}/><Btn kind="light hideSmall" icon={FolderOpen} onClick={()=>open(<PlanList/>)}>계획 관리</Btn><Btn icon={Plus} kind="primary" onClick={()=>open(<NewPlan/>)}>새 계획</Btn></div></header>
+ {saved==='conflict'&&<Tip warn>다른 탭에서 먼저 저장했습니다. 이 탭의 변경은 저장되지 않았습니다. <button onClick={()=>backup(db)}>이 탭 사본 저장</button> · <button onClick={()=>location.reload()}>최신 자료 불러오기</button></Tip>}
+ {recovered&&<Tip warn>가장 최근 정상 저장본을 불러왔습니다. 내용을 확인하고 전체 백업을 저장하세요.</Tip>}
+ {damaged&&<Tip warn>원본을 보호하기 위해 저장을 중단했습니다. <button onClick={()=>backup(damaged)}>기존 원본 내려받기</button></Tip>}
  {saved==='error'&&<Tip warn>기기에 자동 저장할 수 없습니다. 창을 닫기 전에 백업 파일을 내려받으세요. <button onClick={()=>backup(db)}>백업</button></Tip>}
- {page!==0&&<div className="pagebar"><button onClick={()=>open(<EditPhase/>)}><Pencil size={14}/>{p.name} · {r.label}</button><span>학생 {c.kids.length}명</span><span>{r.type==='관내훈련'?'':c.n+'박 '}{c.n+1}일</span><strong className="push">{c.invalid?'객실 확인 필요':'예상 '+won(c.total)}</strong><span className={c.gap?'red':'green'}>{c.gap?'부족 '+won(c.gap):'잔여 '+won(c.unused)}</span></div>}
- {c.invalid&&<Tip warn>객실 미배정으로 일부 숙박비가 빠진 잠정 금액입니다. <button onClick={()=>go(2)}>객실 확인</button></Tip>}
+ {page!==0&&<div className="pagebar"><button onClick={()=>open(<EditPhase/>)}><Pencil size={14}/>{p.name} · {r.label}</button><span>학생 {c.kids.length}명</span><span>{r.type==='관내훈련'?'':c.n+'박 '}{c.n+1}일</span><strong className="push">{c.invalid?'객실 확인 필요':'예상 '+won(c.total)}</strong><span className={c.gap?'red':'green'}>{c.invalid?'산출 보류':c.gap?'부족 '+won(c.gap):'잔여 '+won(c.unused)}</span></div>}
+ {c.invalid&&<Tip warn>{c.unresolved?'대상을 다시 지정할 경비가 있습니다.':'미확보 객실이 포함된 잠정 추계입니다.'} 문서 확정 및 출력이 제한됩니다. <button onClick={()=>go(c.unresolved?3:2)}>{c.unresolved?'경비 확인':'객실 확인'}</button></Tip>}
  {r.estimate&&<Tip warn>단가 인하를 가정한 계획입니다. 숙소와 식당의 견적을 확인하세요. <button onClick={()=>open(<Confirm title="견적을 확인하셨나요?" text="확인 완료" kind="primary" action={()=>edit(v=>{v.estimate=false})}>단가 협의가 끝났다면 가정 표시를 해제합니다.</Confirm>)}>견적 확인 처리</button></Tip>}
  <Page key={p.id+r.id+page}/>
  </div></main>
@@ -109,8 +115,14 @@ function App({data,failed}){
  </div></Ctx.Provider>
 }
 function Backup({files}){
- const {db}=useApp()
- return <Modal title="백업 및 복원"><Tip>모든 계획, 명단, 지출과 영수증을 JSON 파일 하나에 저장합니다. 개인정보가 포함되므로 안전한 곳에 보관하세요.</Tip><div className="two"><Btn kind="primary" icon={Download} onClick={()=>backup(db)}>전체 백업 저장</Btn><Btn icon={Upload} onClick={()=>files.current.click()}>백업 파일 불러오기</Btn></div><p>이 기기에서 같은 브라우저와 파일 경로를 이용하세요. 파일을 이동하거나 브라우저 데이터를 지우기 전에 백업하세요. 복원은 기존 계획을 유지합니다.</p></Modal>
+ const {db,commit,go,open,notify}=useApp(),[versions,V]=useState([])
+ useEffect(()=>{snapshots().then(V).catch(()=>{})},[])
+ return <Modal title="백업 및 복원"><Tip>모든 계획, 명단, 지출과 영수증을 JSON 파일 하나에 저장합니다. 개인정보가 포함되므로 안전한 곳에 보관하세요.</Tip><div className="two"><Btn kind="primary" icon={Download} onClick={()=>backup(db)}>전체 백업 저장</Btn><Btn icon={Upload} onClick={()=>files.current.click()}>백업 파일 불러오기</Btn></div><p>이 기기에서 같은 브라우저와 파일 경로를 이용하세요. 파일을 이동하거나 브라우저 데이터를 지우기 전에 백업하세요. 복원은 기존 계획을 유지합니다. 큰 변경이나 지출 입력 뒤에는 파일 백업을 권장합니다.</p>
+ <div className="rule"/><h3>이 기기의 최근 저장본</h3>
+ <p>최대 5개를 보관합니다. 삭제한 자료와 증빙도 포함될 수 있어 공용 기기에서는 기록도 지워 주세요.</p>
+ {versions.map((x,i)=><div className="listItem" key={i}><div><b>{x.data.plans.find(t=>t.id===x.data.id)?.name}</b><p>{new Date(x.at).toLocaleString('ko-KR')} · 계획 {x.data.plans.length}개</p></div><Btn onClick={()=>backup(x.data)}>파일 저장</Btn><Btn onClick={()=>open(<Confirm title="저장본 복구" text="사본 복구" kind="primary" action={()=>{const list=restore(JSON.stringify({plans:x.data.plans,schema:1,activeId:x.data.id}));commit((a,b,q)=>{q.plans.push(...list);q.id=list[0].id});go(0)}}>기존 계획을 유지하고 선택한 저장본의 모든 계획을 복원합니다.</Confirm>)}>복구</Btn></div>)}
+ {versions.length>0&&<Btn onClick={()=>open(<Confirm title="자동 저장 기록 삭제" action={()=>clearSnapshots().then(()=>notify('이전 저장본을 삭제했습니다.'))}>현재 계획은 유지하고 이 기기에 보관한 이전 저장본을 지웁니다.</Confirm>)}>이전 저장본 지우기</Btn>}
+ </Modal>
 }
 function Guide(){
  return <Modal title="스윔플랜 사용 가이드"><div className="guide">{[
@@ -131,15 +143,8 @@ function NewPlan(){
   const t=active(x)
   t.type=type
   changeDates(t,start,day(start,n))
-  if(!n||type==='관내훈련'){t.leave='08:30';t.back='17:00';t.trainStart=t.start}
-  if(type==='관내훈련'){
-   for(const v of Object.values(t.people))v.stay=false
-   t.breakfast=false;t.snacks=0;t.items=[]
-   for(let d=0;d<=n;d++){
-    for(let i=0;i<3;i++)adjustMeal(t,d,i,{kind:0})
-    if(d%7===0)adjustMeal(t,d,3,{kind:1})
-   }
-  }
+  setEventDefaults(t)
+  if(type==='관내훈련')t.items=[]
   x.funds[0].amount=money;x.funds[0].phase=x.selected
   commit((a,r,d)=>{d.plans.push(x);d.id=x.id});go(0)
  }
@@ -176,7 +181,8 @@ function EditPhase({add=false,target}){
   changeDates(x,day(r.end,1),day(r.end,1+days(r.start,r.end)))
   return x
  })
- const [name,N]=useState(p.name)
+ const [name,N]=useState(p.name),[defaults,Defaults]=useState(true)
+ const changedType=v.type!==(target||r).type
  const put=(key,y)=>set({...v,[key]:y})
  const valid=v.start&&v.end&&days(v.start,v.end)>=0&&days(v.start,v.end)<=90&&v.trainStart>=v.start&&v.trainEnd<=v.end&&v.trainStart<=v.trainEnd&&v.trainStart&&v.trainEnd&&v.leave&&v.back&&(v.start!==v.end||v.leave<=v.back)
  const dates=(k,d)=>{
@@ -188,7 +194,9 @@ function EditPhase({add=false,target}){
   set(y)
  }
  return <Modal title={add?'차수 추가':'계획 및 일정 수정'} actions={<><Btn onClick={close}>취소</Btn><Btn kind="primary" icon={Check} disabled={!name.trim()||!v.label.trim()||!valid} onClick={()=>{
- commit(a=>{a.name=name.trim();if(add)a.phases.push(v);else a.phases[a.phases.findIndex(t=>t.id===v.id)]=v;a.selected=v.id});close()
+ const next=structuredClone(v)
+ if(changedType&&defaults)setEventDefaults(next)
+ commit(a=>{a.name=name.trim();if(add)a.phases.push(next);else a.phases[a.phases.findIndex(t=>t.id===next.id)]=next;a.selected=next.id});close()
  }}>저장</Btn></>}>
  <div className="two">
  <F name="계획 이름" wide><Text v={name} set={N} maxLength={60}/></F>
@@ -199,6 +207,7 @@ function EditPhase({add=false,target}){
  <F name="훈련·대회 장소" wide><Text v={v.site} set={y=>put('site',y)} placeholder="장소 입력"/></F>
  <F name="숙소명"><Text v={v.hotel} set={y=>put('hotel',y)}/></F><F name="식당명"><Text v={v.restaurant} set={y=>put('restaurant',y)}/></F>
  </div>
+ {changedType&&<Tip warn><Tick v={defaults} set={Defaults}>변경한 행사 유형의 기본 일정 적용</Tick>숙박·수동 객실·식사·출발/복귀 시각과 훈련 기간을 초기화합니다. 경비 항목은 유지됩니다. 해제하면 기존 설정을 유지합니다.</Tip>}
  <Tip warn={!valid}>{valid?(add?'현재 차수의 참가자와 단가, 식사 설정을 복사합니다. 전용 예산과 지출은 복사하지 않습니다.':'출발일을 바꾸면 기간은 유지됩니다. 복귀일로 박 수를 조절하세요. 한 차수는 최대 90박입니다.'):'훈련 기간과 출발·복귀 시각을 확인하세요.'}</Tip>
  </Modal>
 }
@@ -214,7 +223,7 @@ function Home(){
  const {p,r,c,open,go,edit,commit}=useApp()
  const rows=useMemo(()=>p.phases.map(v=>({r:v,...(v===r?c:calculate(p,v))})),[p,r,c])
  const boy=c.kids.filter(x=>x.sex==='남').length,girl=c.kids.length-boy
- const data=[[Wallet,'확정 예산',c.budget,'blue',4],[ReceiptText,'예상 지출',c.total,'cyan',3],[HandCoins,c.gap?'부족 금액':'남는 예산',c.gap||c.unused,c.gap?'coral':'mint',4],[UserRound,'학생 1인당 평균',c.avg,'violet',1]]
+ const data=[[Wallet,'확정 예산',c.budget,'blue',4],[ReceiptText,'예상 지출',c.total,'cyan',3],[HandCoins,c.invalid?'예산 검토':c.gap?'부족 금액':'남는 예산',c.gap||c.unused,c.gap?'coral':'mint',4],[UserRound,'학생 1인당 평균',c.avg,'violet',1]]
  const list=c.by.map((v,i)=>({i,v,t:cats[i],color:colors[i]})).filter(x=>x.v>0).sort((a,b)=>b.v-a.v)
  let offset=0
  const chart=list.length>6?[...list.slice(0,5),{t:'그 외',v:sum(list.slice(5),x=>x.v),color:'#aebed7',i:25}]:list
@@ -231,7 +240,7 @@ function Home(){
  </div>
  <div className="kpis">{data.map(([I,t,v,color,n])=><button key={t} className="box kpi" onClick={()=>go(n,n===1?1:0)}>
  <div><span className={'circle '+color}><I size={18}/></span>{t}<ChevronRight size={16} className="push"/></div>
- <strong className={color==='coral'?'red':color==='mint'?'green':''}>{fmt(v)}<small>원</small></strong>
+ <strong className={color==='coral'?'red':color==='mint'?'green':''}>{c.invalid&&t!=='확정 예산'&&t!=='예상 지출'?'산출 보류':<>{fmt(v)}<small>원{c.invalid&&t==='예상 지출'?' (추계)':''}</small></>}</strong>
  </button>)}</div>
  <div className="gridDash">
  <Panel title="항목별 예상 경비" action={<button className="link" onClick={()=>go(3)}>상세 보기 <ChevronRight/></button>}>
@@ -357,18 +366,23 @@ function parseRoster(t){
  })
 }
 function ImportPeople(){
- const {p,commit,close}=useApp(),[t,T]=useState(''),[mode,M]=useState(0),rows=useMemo(()=>parseRoster(t),[t])
+ const {p,c,commit,close}=useApp(),[t,T]=useState(''),[mode,M]=useState(0),rows=useMemo(()=>parseRoster(t),[t])
+ const valid=rows.length>0&&!rows.some(x=>x.error)&&rows.length+(mode===0?p.roster.length:0)<=300
+ const preview=useMemo(()=>{
+  if(!valid)return null
+  const v=structuredClone(p)
+  mergeRoster(v,active(v),rows,mode)
+  return calculate(v)
+ },[p,rows,mode,valid])
  return <Modal title="엑셀 명단 붙여넣기" actions={<Btn kind="primary" disabled={!rows.length||rows.some(x=>x.error)||rows.length+(mode===0?p.roster.length:0)>300} onClick={()=>{
- commit((a,r)=>{
- if(mode===1){a.roster=[];for(const t of a.phases){t.people={};t.manual={};t.items.forEach(x=>{x.only=[]});for(const line of Object.values(t.menu))for(const cell of Object.values(line))cell.skip=[]}}
- for(const {error,...x} of rows)addPerson(a,x,r)
- });close()
+ commit((a,r)=>mergeRoster(a,r,rows,mode));close()
  }}>{rows.length}명 {mode?'교체':'추가'}</Btn>}>
  <Seg list={['명단에 추가','전체 명단 교체']} v={mode} set={M}/>
  <p>성명, 학교, 학년, 성별, 구분 순서로 표를 복사해 붙여넣으세요. 첫 줄에 열 제목이 있으면 순서를 자동 인식합니다. 이름과 성별 두 열만 입력해도 됩니다.</p>
  <textarea rows={5} placeholder={'학생 A\t예시초\t5\t남\t학생\n학생 B\t예시초\t4\t여\t학생'} value={t} onChange={e=>T(e.target.value)}/>
  {!!rows.length&&<div className="miniList">{rows.map((x,i)=><p key={i} className={x.error?'red':''}>{i+1}. {x.name} · {x.school} · {x.grade} · {x.sex} · {x.role} {x.error?'이름과 성별(남/여) 확인':''}</p>)}</div>}
- <Tip warn={!!mode}>{mode?'모든 차수의 기존 명단과 개인별 설정이 교체됩니다. 새 명단은 현재 차수에만 참가 처리됩니다.':'현재 차수에만 참가 처리됩니다. 전체 명단은 최대 300명입니다.'}</Tip></Modal>
+ {preview&&<Tip warn={preview.invalid}>현재 차수 {won(c.total)} → {won(preview.total)} {preview.unresolved?'· 대상을 잃은 경비는 보류됩니다. 재지정이 필요합니다.':''}</Tip>}
+ <Tip warn={!!mode}>{mode?'성명·학교·학년·성별·구분이 같은 학생은 개인 설정을 유지합니다. 빠진 사람은 모든 차수에서 제외됩니다. 신규 등록은 현재 차수만 적용됩니다.':'현재 차수에만 참가 처리됩니다. 전체 명단은 최대 300명입니다.'}</Tip></Modal>
 }
 
 function Lodging(){
@@ -376,7 +390,7 @@ function Lodging(){
  const lock=locked(r,'room')
  const plans=useMemo(()=>['저렴','여유','선호'].map((strategy,i)=>{
  const v={...r,strategy},o=cost(p,v)
- return {strategy,price:sum(o.night,x=>x.total),count:o.roomCount,missing:o.invalid,name:['최저 비용','여유 배정','선호 객실'][i],desc:['전체 숙박비 최소화','2명 이하 사용 우선','목록 위쪽 객실 우선'][i]}
+ return {strategy,price:sum(o.night,x=>x.total),count:o.roomCount,missing:o.night.some(n=>n.missing),name:['최저 비용','여유 배정','선호 객실'][i],desc:['전체 숙박비 최소화','2명 이하 사용 우선','목록 위쪽 객실 우선'][i]}
  }),[p,r])
  return <>
  <div className="toolbar"><Seg list={['객실 및 배정','날짜별 식사']} v={sub} set={setSub}/><Btn icon={CalendarDays} onClick={()=>open(<EditPhase/>)}>일정·장소 수정</Btn></div>
@@ -394,7 +408,7 @@ function Lodging(){
  {r.hotelBudget>0&&plans[0].price>r.hotelBudget&&<Tip warn>최저 비용으로도 {won(plans[0].price-r.hotelBudget)}이 부족합니다. 확보 수량과 수동 배정을 확인하세요.</Tip>}
  </Panel>
  <Panel title="날짜별 객실 배정" sub="학생은 성별로, 인솔자는 학생과 분리해 배정합니다. 수동 배정한 날짜는 추천안을 변경해도 유지됩니다." action={<Btn disabled={lock} onClick={()=>edit(v=>{v.manual={}})} icon={RefreshCw}>전체 자동 배정</Btn>}>
- {!c.n?<Empty>숙박 일정이 없습니다.</Empty>:<Table cols={['입실일','투숙','남학생','여학생','인솔','객실 구성','금액','배정']}>{c.night.map((b,d)=><tr key={d}><td>{short(b.date)}</td><td>{b.arr.length}명</td>{['학생 남','학생 여','인솔'].map(g=><td key={g}>{b.rows.filter(t=>t.g.startsWith(g)).length}실</td>)}<td>{b.missing?<span className="red">최소 {b.missing}실 부족</span>:r.rooms.map(t=>{const n=b.rows.filter(x=>x.type===t.id).length;return n?t.name+' '+n+'실':''}).filter(Boolean).join(' · ')||'—'}</td><td>{won(b.total)}</td><td><Btn onClick={()=>open(<RoomModal d={d}/>)}>{r.manual[d]&&!b.reset?'수동':'상세'}</Btn></td></tr>)}</Table>}
+ {!c.n?<Empty>숙박 일정이 없습니다.</Empty>:<Table cols={['입실일','투숙','남학생','여학생','인솔','객실 구성','금액','배정']}>{c.night.map((b,d)=><tr key={d}><td>{short(b.date)}</td><td>{b.arr.length}명</td>{['학생 남','학생 여','인솔'].map(g=><td key={g}>{b.rows.filter(t=>t.g.startsWith(g)).length}실</td>)}<td>{b.missing?<span className="red">{b.unknown?'미산정':b.missing+'실 추가 · '+won(b.pendingCost)}<br/>{b.rows.filter(x=>x.pending).map(x=>x.name).join(' · ')}</span>:r.rooms.map(t=>{const n=b.rows.filter(x=>x.type===t.id).length;return n?t.name+' '+n+'실':''}).filter(Boolean).join(' · ')||'—'}</td><td>{won(b.total)}</td><td><Btn onClick={()=>open(<RoomModal d={d}/>)}>{r.manual[d]&&!b.reset?'수동':'상세'}</Btn></td></tr>)}</Table>}
  {c.warnings.filter(w=>w.includes('객실')||w.includes('배정')).slice(0,3).map(w=><Tip warn key={w}>{w}</Tip>)}
  </Panel>
  </>}
@@ -415,7 +429,7 @@ function RoomModal({d}){
  const t=r.rooms.find(t=>t.id===x.type)
  return <div key={i} className="listItem roomLine"><b>{i+1}호</b>
  <Sel v={x.type} disabled={lock} options={r.rooms.map(t=>[t.id,t.name+' · '+t.capacity+'인'])} set={v=>update(a=>{a[i].type=v;delete a[i].price})}/>
- <span>{x.ids.length}명</span>
+ <span>{x.ids.length?x.ids.length+'명':'공실 · 공통 경비'}</span>
  <Num label="확정 객실가" v={x.price??nightRate(t,b.date,x.ids.length)} set={v=>update(a=>{a[i].price=v})} unit="원" disabled={lock}/>
  <Icon i={Trash2} title="빈 객실 삭제" disabled={lock||!!x.ids.length} onClick={()=>update(a=>{a.splice(i,1)})}/></div>
  })}
@@ -430,7 +444,7 @@ function Meals(){
  <div className="four">{[['normal','일반식 단가'],['special','특식 단가'],['snack','간식 단가'],['snacks','훈련일 간식 횟수']].map(([k,t])=><F key={k} name={t}><Num v={r[k]} set={n=>edit(v=>{v[k]=n})} unit={k==='snacks'?'회':'원'} disabled={locked(r,k==='snacks'?'snack':k)} max={k==='snacks'?10:9999999}/></F>)}</div>
  <div className="summary">일반식 {c.normal}인분 · 특식 {c.special}인분 · 간식 {c.snack}인분 <b>{won(sum(c.daily,x=>x.total))}</b></div>
  </Panel>
- <Panel title="식사 일정" sub="인원 표시를 누르면 식사별 참석자와 식당, 단가를 수정할 수 있습니다." action={<Btn icon={RefreshCw} onClick={()=>open(<Confirm title="식사 일정을 초기화할까요?" text="초기화" kind="primary" action={()=>edit(v=>{v.menu={}})}>수정한 식사별 인원과 단가를 기본 설정으로 되돌립니다.</Confirm>)}>일정 초기화</Btn>}>
+ <Panel title="식사 일정" sub="인원 표시를 누르면 식사별 참석자와 식당, 단가를 수정할 수 있습니다." action={<Btn icon={RefreshCw} onClick={()=>open(<Confirm title="식사 일정을 초기화할까요?" text="초기화" kind="primary" action={()=>edit(v=>{v.menu={};if(v.type==='관내훈련'){v.weekly=true;v.snacks=1}})}>{r.type==='관내훈련'?'통학 기준으로 일반식 없이 훈련 첫날부터 주 1회 간식으로 되돌립니다.':'수정한 식사별 인원과 단가를 기본 설정으로 되돌립니다.'}</Confirm>)}>일정 초기화</Btn>}>
  <Table cols={['날짜',...meals,'간식','하루 합계']}>{c.daily.map(({date,entries,total},d)=><tr key={d}><td>{short(date)}</td>{entries.map((m,i)=><td key={i}><div className="foodCell">
  <Sel v={m.kind} options={i===3?Array.from({length:11},(_,j)=>[j,j+'회']):mealTypes.map((x,j)=>[j,x]).filter(([j])=>i===0||j!==4)} aria-label={date+' '+(meals[i]||'간식')} number set={k=>edit(v=>adjustMeal(v,d,i,{kind:k,rate:null}))} className={i<3&&(m.kind===2||m.kind===3)?'special':''}/>
  <button className="textLink" onClick={()=>open(<MealModal d={d} i={i}/>)}>{m.kind?m.list.length+'명 · '+won(m.total):'상세 설정'} <Pencil size={12}/></button></div></td>)}<td><b>{won(total)}</b></td></tr>)}</Table>
@@ -449,7 +463,7 @@ function MealModal({d,i}){
 function Costs(){
  const {p,r,c,edit,open,go,copy}=useApp()
  return <>
- <Panel title="기본 경비" sub="잠근 항목은 자동 조정에서 제외합니다. 상세 일정과 실제 참가자 수에 따라 산출액이 달라집니다." action={<Btn icon={Copy} onClick={()=>copy(plain(reports(p,r,c).find(x=>x.key==='budget'),false))}>산출 근거 복사</Btn>}>
+ <Panel title="기본 경비" sub="잠근 항목은 자동 조정에서 제외합니다. 상세 일정과 실제 참가자 수에 따라 산출액이 달라집니다." action={<Btn icon={Copy} disabled={c.invalid} onClick={()=>copy(plain(reports(p,r,c).find(x=>x.key==='budget'),false))}>산출 근거 복사</Btn>}>
  <Table cols={['항목','기준 단가','이용량','산출 금액','잠금','상세 설정']}>
  {[['room','숙박비',c.roomCount+'실·박',c.night.reduce((v,b)=>v+b.total,0)],['normal','식비',c.normal+'인분',1],['special','특식비',c.special+'인분',2],['snack','간식비',c.snack+'인분',3],['ride','교통비','차량 등 총액',4]].map(([k,t,n],i)=><tr key={k}>
  <td><b>{t}</b></td><td><Num v={i?r[k]:r.rooms[0].rate} set={a=>edit(v=>{if(i)v[k]=a;else v.rooms[0].rate=a})} disabled={locked(r,k)} unit="원" label={t}/></td><td>{n}</td>
@@ -475,9 +489,10 @@ function Costs(){
  </>
 }
 function Extra({a}){
- const {c,edit,close}=useApp(),[v,S]=useState(a||item(5,'인원'))
+ const {p,c,edit,close}=useApp(),[v,S]=useState(a||item(5,'인원'))
+ const orphan=v.only.some(k=>!p.roster.some(x=>x.id===k))
  const set=o=>S({...v,...o})
- return <Modal title={a?'경비 수정':'경비 추가'} actions={<Btn kind="primary" disabled={!v.name.trim()||a?.locked} onClick={()=>{edit(t=>{if(a)t.items[t.items.findIndex(x=>x.id===a.id)]=v;else t.items.push(v)});close()}}>저장</Btn>}>
+ return <Modal title={a?'경비 수정':'경비 추가'} actions={<Btn kind="primary" disabled={!v.name.trim()||a?.locked||orphan} onClick={()=>{edit(t=>{if(a)t.items[t.items.findIndex(x=>x.id===a.id)]=v;else t.items.push(v)});close()}}>저장</Btn>}>
  <div className="two"><F name="경비 분류"><Sel options={cats.map((x,i)=>[i,x])} number v={v.cat} set={cat=>set({cat,name:cats[cat],target:cat===11?'인솔자':'학생',mode:v.mode==='비율'?'총액':v.mode,only:[]})}/></F>
  <F name="세부 항목명"><Text v={v.name} set={name=>set({name})}/></F>
  <F name="산출 방식"><Sel options={['인원','객실','횟수','일수','총액',...(v.cat===12?['비율']:[])]} v={v.mode} set={mode=>set({mode,rate:mode==='비율'?5:v.rate})}/></F>
@@ -485,6 +500,7 @@ function Extra({a}){
  {v.mode==='횟수'&&<F name="횟수·수량"><Num v={v.count} set={count=>set({count})} max={5000}/></F>}
  {!['총액','비율'].includes(v.mode)&&<F name="추가 배수 (종목·횟수·시간)"><Num v={v.units} set={units=>set({units})} max={5000}/></F>}
  <F name="배분 대상"><Sel v={v.target} options={['학생','인솔자','전체']} set={target=>set({target,only:[]})}/></F></div>
+ {orphan&&<Tip warn>삭제된 대상이 있습니다. <button onClick={()=>set({only:v.only.filter(k=>p.roster.some(x=>x.id===k))})}>삭제된 지정 해제 후 다시 선택</button></Tip>}
  <p>선택한 사람에게만 적용합니다. 체크가 없으면 배분 대상 전체에 적용합니다.</p>
  <div className="three">{c.who.filter(x=>v.target==='전체'||(v.target==='학생'?!staff(x):staff(x))).map(x=><Tick key={x.id} v={v.only.includes(x.id)} set={b=>set({only:b?[...v.only,x.id]:v.only.filter(k=>k!==x.id)})}>{x.name}</Tick>)}</div>
  </Modal>
@@ -628,6 +644,7 @@ function Documents(){
  const {p,r,c,copy}=useApp()
  const [anon,A]=useState(false),[k,K]=useState(0),[key,D]=useState('budget'),[student,S]=useState(c.students[0]?.id||'')
  const list=useMemo(()=>reports(p,r,c,anon,student),[p,r,c,anon,student])
+ if(c.invalid)return <Panel title="문서 출력 보류"><Tip warn>미확보 객실 또는 경비 대상이 남아 있습니다. 위의 확인 버튼에서 조건을 수정하세요.</Tip></Panel>
  const doc=list.find(x=>x.key===key)||list[0]
  const name=anon?'수영부_익명':p.name+'_'+r.label
  const excel=all=>download(exportExcel(all?list:[doc],!!k),name+'_'+(all?'전체':doc.name)+'.xlsx')
@@ -651,13 +668,13 @@ function Documents(){
  </>
 }
 async function start(){
- let data,error=false
+ let data,error=false,recovered=false,damaged
  try{
-  data=await read()
-  if(data?.plans?.length)calculate(data.plans.find(p=>p.id===data.id)||data.plans[0]);else data=null
- }catch{error=true;data=null}
+  const result=await read()
+  data=result.data;recovered=result.recovered;damaged=result.damaged;error=!!damaged
+ }catch{error=true}
  if(!data){const p=initial();data={plans:[p],id:p.id}}
- createRoot(document.getElementById('root')).render(<App data={data} failed={error}/>)
+ createRoot(document.getElementById('root')).render(<App data={data} failed={error} recovered={recovered} damaged={damaged}/>)
 }
 start()
 
