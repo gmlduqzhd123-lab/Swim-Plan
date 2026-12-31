@@ -523,3 +523,13 @@ dialog:has(.syncPass) .body{gap:13px;scroll-padding-bottom:min(150px,22dvh)}
  .lockedScreen{grid-template-columns:minmax(0,1fr)}
  .lockedScreen form{padding:21px}
 }
+.kit{display:flex;gap:6px}
+.kit button{min-height:40px;padding:7px 12px;border:1px solid #dee5ef;border-radius:10px;background:#fff;color:#33496b;font-size:14px;gap:4px}
+.kit button:hover{background:#eef4ff}
+.kit i{font-style:normal}
+.brandBar{display:none;align-items:center;justify-content:space-between;margin-top:10px}
+.credit{padding-top:10px;text-align:center;font-size:13px;color:#697993}
+.credit a{color:#1553cf;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:1250px){header .kit{display:none}.brandBar{display:flex}.brandBar+header{margin-top:0}}
+@media(min-width:1101px) and (max-width:1250px){.brandBar{justify-content:flex-end}.brandBar .logo{display:none}}
+@media(max-width:670px){.brandBar{margin-top:8px}.brandBar .logo svg{width:27px;height:27px}.brandBar .logo strong{font-size:19px;letter-spacing:-.6px}.kit button{min-height:38px;padding:6px 10px;font-size:13px}.kit i{display:none}}

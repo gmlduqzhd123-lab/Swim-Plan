@@ -1,0 +1,17 @@
+{
+  "id": "/Swim-Plan/",
+  "name": "스윔플랜",
+  "short_name": "스윔플랜",
+  "description": "수영부 전지훈련과 대회의 계획·경비·정산을 한곳에서 관리하는 웹앱",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f7fc",
+  "theme_color": "#155ddc",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
