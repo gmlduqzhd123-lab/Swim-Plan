@@ -46,6 +46,11 @@ export async function exercise(api=memory(),live=false){
   await ctx.route('**/*',async route=>{
    const request=route.request(),url=request.url()
    if(url===site)return live?route.continue():route.fulfill({status:200,contentType:'text/html; charset=UTF-8',body:bytes})
+   if(url.startsWith(site)&&!request.headers().authorization){
+    const extra=url.slice(site.length)
+    assert(/^(?:manifest\.webmanifest|icons\/[a-z0-9-]+\.png)$/.test(extra))
+    return live?route.continue():route.fulfill({path:resolve(root,'docs',extra)})
+   }
    if(!url.startsWith(base)||request.headers().authorization!=='Bearer '+token){errors.push('unexpected network destination or credentials');return route.abort()}
    const sub=url.slice(base.length),method=request.method(),payload=request.postDataJSON()
    if(disabled)return route.abort()

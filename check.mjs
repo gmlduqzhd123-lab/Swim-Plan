@@ -1,11 +1,20 @@
 import {chromium} from 'playwright-core'
-import {pathToFileURL} from 'node:url'
+import {createServer} from 'node:http'
+import {extname} from 'node:path'
 import assert from 'node:assert/strict'
 import {readFileSync,mkdirSync} from 'node:fs'
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true})
 const tab=await browser.newPage({viewport:{width:1366,height:900},acceptDownloads:true})
 const deployed=process.argv.includes('--live')
-const url=deployed?'https://gmlduqzhd123-lab.github.io/Swim-Plan/':pathToFileURL('docs/index.html').href
+// 설치·QR·오프라인 파일까지 함께 확인하도록 docs 폴더를 실제 배포와 같은 경로로 띄운다.
+const kinds={'.html':'text/html; charset=utf-8','.js':'text/javascript','.webmanifest':'application/manifest+json','.png':'image/png','.jpg':'image/jpeg','.svg':'image/svg+xml'}
+const docs=new URL('docs/',import.meta.url)
+const server=createServer((q,a)=>{
+ const name=q.url.replace('/Swim-Plan/','')||'index.html'
+ try{const body=readFileSync(new URL(name,docs));a.writeHead(200,{'content-type':kinds[extname(name)]||'application/octet-stream'});a.end(body)}catch{a.writeHead(404);a.end()}
+})
+if(!deployed)await new Promise(done=>server.listen(0,'127.0.0.1',done))
+const url=deployed?'https://gmlduqzhd123-lab.github.io/Swim-Plan/':'http://127.0.0.1:'+server.address().port+'/Swim-Plan/'
 mkdirSync('test-results',{recursive:true})
 process.chdir('test-results')
 const errors=[],requests=[]
@@ -25,6 +34,12 @@ if(deployed){
  console.log('Verified GitHub Pages',response.status(),url)
 }
 await text('5,765,000');await width('home')
+await tab.locator('header [data-qr]').click();await tab.locator('.yq-card').waitFor()
+assert(await tab.locator('.yq-qr').evaluate(e=>e.decode().then(()=>e.naturalWidth>0)));await tab.keyboard.press('Escape')
+await tab.locator('header [data-ys-install]').click();await tab.locator('.ysi-card').waitFor();await tab.keyboard.press('Escape')
+assert.equal(await tab.locator('.ysi-card,.yq-card').count(),0)
+await tab.evaluate(()=>navigator.serviceWorker.ready.then(()=>true))
+console.log('Install, QR, offline helper OK')
 assert.equal(await tab.locator('input[type=file]:visible').count(),0)
 await shot('home')
 await click('일반식 1회를 특식으로');await text('5,985,000');await click('특식 1회를 일반식으로');await text('5,765,000')
@@ -95,8 +110,8 @@ for(const w of [360,390,768,1120]){
   await page(i);await width(w+' page '+i)
  }
 }
-assert(requests.every(r=>deployed&&r===url))
+assert(requests.every(r=>r.startsWith(url)))
 assert.deepEqual(errors,[])
 console.log('All ten pages and layout checks passed')
 }catch(e){console.error(await tab.locator('body').innerText().then(s=>s.slice(-1000)));await shot('failure');throw e}
-finally{await browser.close()}
+finally{await browser.close();server.close()}

@@ -9,12 +9,16 @@ import {agenda,docDefaults,hangulMoney} from './teacher.mjs'
 import {seasonOf,season} from './season.mjs'
 import {useCloud,CloudPanel,CloudBar,Unlock,UnlockFile} from './sync.jsx'
 import Pool from './pool.jsx'
+import './ys-install.js'
+import './ys-qr.js'
 
 const nav=['종합 현황','참가자 관리','숙박·식사','경비 계산','예산 설계','지출 정산','문서 출력','일정·기안','대회 관리','연간 예산']
 const icons=[LayoutDashboard,Users,Hotel,Calculator,Wallet,ReceiptText,Files,CalendarRange,Ticket,ChartNoAxesCombined]
 const types=['전지훈련','전국대회','지역대회','관내훈련']
 const roles=['학생','감독교사','코치','인솔자']
 const Ctx=createContext(null),useApp=()=>useContext(Ctx)
+const online=location.protocol!=='file:'
+function KitButtons(){return <div className="kit">{online&&<button type="button" data-ys-install aria-label="앱 설치">📲 <span><i>앱 </i>설치</span></button>}<button type="button" data-qr aria-label="QR 코드로 접속">📱 QR</button></div>}
 function Btn({icon:I,children,kind='',className='',...props}){
  return <button type="button" className={'btn '+kind+' '+className} {...props}>{I&&<I size={16}/>}{children}</button>
 }
@@ -124,7 +128,8 @@ function App({data,failed,recovered,damaged,lock}){
  }catch{notify('올바른 스윔플랜 백업 파일을 선택해 주세요.')}
  }}/>
  <main><div className="wrap">
- <header><div className="hgroup"><span className="mobile"><Icon i={Menu} title="메뉴 열기" onClick={()=>setDrawer(true)}/></span><h1>{nav[page]}</h1>{page!==0&&<PhaseSelect/>}</div><div className="row"><Icon i={Undo2} title="실행 취소" disabled={!current} onClick={undo}/><Btn kind="light hideSmall" icon={FolderOpen} onClick={()=>open(<PlanList/>)}>계획 관리</Btn><Btn icon={Plus} kind="primary" onClick={()=>open(<NewPlan/>)}>새 계획</Btn></div></header>
+ <div className="brandBar"><Logo/><KitButtons/></div>
+ <header><div className="hgroup"><span className="mobile"><Icon i={Menu} title="메뉴 열기" onClick={()=>setDrawer(true)}/></span><h1>{nav[page]}</h1>{page!==0&&<PhaseSelect/>}</div><div className="row"><KitButtons/><Icon i={Undo2} title="실행 취소" disabled={!current} onClick={undo}/><Btn kind="light hideSmall" icon={FolderOpen} onClick={()=>open(<PlanList/>)}>계획 관리</Btn><Btn icon={Plus} kind="primary" onClick={()=>open(<NewPlan/>)}>새 계획</Btn></div></header>
  <CloudBar cloud={cloud}/>
  {page===5&&!reminded&&c.spent>0&&<Tip>영수증과 지출은 이 브라우저에 저장됩니다. 큰 변경 뒤에 <button onClick={()=>{backup(db);remind(true)}}>지금 백업</button> · <button onClick={()=>remind(true)}>나중에</button></Tip>}
  {saved==='pending'&&<div className="writing" role="status">기기에 저장 중</div>}
@@ -136,6 +141,7 @@ function App({data,failed,recovered,damaged,lock}){
  {page!==9&&c.invalid&&<Tip warn>{c.eventIssue?'참가 기간이나 출전 명단을 다시 확인할 종목이 있습니다.':c.unresolved?'대상을 다시 지정할 경비가 있습니다.':'미확보 객실이 포함된 잠정 추계입니다.'} 문서 확정 및 출력이 제한됩니다. <button onClick={()=>go(c.eventIssue?8:c.unresolved?3:2)}>{c.eventIssue?'종목 확인':c.unresolved?'경비 확인':'객실 확인'}</button></Tip>}
  {page!==9&&r.estimate&&<Tip warn>단가 인하를 가정한 계획입니다. 숙소와 식당의 견적을 확인하세요. <button onClick={()=>open(<Confirm title="견적을 확인하셨나요?" text="확인 완료" kind="primary" action={()=>edit(v=>{v.estimate=false})}>단가 협의가 끝났다면 가정 표시를 해제합니다.</Confirm>)}>견적 확인 처리</button></Tip>}
  <Page key={p.id+r.id+page}/>
+ <footer className="credit">© 2026 엽쌤. All rights reserved. · <a href="https://gmlduqzhd123-lab.github.io/YScode/">엽쌤의 다른 앱 보기 →</a></footer>
  </div></main>
  <div className="mobileNav">{[0,1,2,3,4,5,6].map((n,i)=>{const I=icons[n];return <button className={page===n?'on':''} key={i} onClick={()=>go(n)}><I size={19}/>{['현황','참가자','숙식','경비','예산','정산','문서'][i]}</button>})}</div>
  {modal}{cloud.shown&&<CloudPanel cloud={cloud} Dialog={Modal}/>}{note&&<div className="toast" role="status">{note}</div>}
@@ -946,3 +952,4 @@ function importCopies(db,list){
  db.id=list[0].id
  db.annual={...list.annual,...db.annual}
 }
+if(location.protocol!=='file:'&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{})
